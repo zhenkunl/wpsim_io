@@ -2,7 +2,7 @@ module wpsim_files
 !-----------------------------------------------------------------------
 ! WPS Intermediate Format v5 file lifecycle, streaming & indexed I/O
 !-----------------------------------------------------------------------
-  use wpsim_constants,  only: ip, wp, MAX_FILENAME_LEN,                         &
+  use wpsim_constants,  only: ip, i64, wp, MAX_FILENAME_LEN,                    &
                               WPSIM_MODE_CLOSED, WPSIM_MODE_READ,               &
                               WPSIM_MODE_WRITE,                                 &
                               WPSIM_OK, WPSIM_EOF, WPSIM_ERR_IO,                &
@@ -31,7 +31,9 @@ module wpsim_files
     procedure, public,  pass(self) :: open         => open_file
     procedure, public,  pass(self) :: close        => close_file
     procedure, public,  pass(self) :: rewind       => rewind_file
+    procedure, public,  pass(self) :: tell         => tell_file
     procedure, public,  pass(self) :: read_next    => read_next_record
+    procedure, public,  pass(self) :: read_at      => read_record_at
     procedure, public,  pass(self) :: read         => read_records
     procedure, public,  pass(self) :: num_records  => file_num_records
     procedure, public,  pass(self) :: get_record   => file_get_record
@@ -281,6 +283,30 @@ contains
     end if
   end subroutine rewind_file
 
+  subroutine tell_file(self, pos, stat, errmsg)
+    class(wpsim_file), intent(in)            :: self
+    integer(i64),      intent(out)           :: pos
+    integer(ip),       intent(out), optional :: stat
+    character(len=*),  intent(out), optional :: errmsg
+
+    integer :: ios
+
+    call wpsim_set_ok(stat, errmsg)
+    pos = -1_i64
+    if (.not. self%is_open) then
+      call wpsim_handle_error(WPSIM_ERR_STATE, &
+        'Cannot tell position: file is not open.', stat, errmsg)
+      return
+    end if
+
+    inquire(unit=self%iunit, pos=pos, iostat=ios)
+    if (ios /= 0) then
+      pos = -1_i64
+      call wpsim_handle_error(WPSIM_ERR_IO, &
+        'Failed to query current file byte position.', stat, errmsg)
+    end if
+  end subroutine tell_file
+
   subroutine read_next_record(self, record, eof, stat, errmsg, read_slab)
     class(wpsim_file),  intent(inout)         :: self
     type(wpsim_record), intent(out)           :: record
@@ -300,6 +326,31 @@ contains
 
     call record%read(self%iunit, eof=eof, stat=stat, errmsg=errmsg, read_slab=read_slab)
   end subroutine read_next_record
+
+  subroutine read_record_at(self, pos, record, stat, errmsg, read_slab)
+    class(wpsim_file),  intent(inout)         :: self
+    integer(i64),       intent(in)            :: pos
+    type(wpsim_record), intent(out)           :: record
+    integer(ip),        intent(out), optional :: stat
+    character(len=*),   intent(out), optional :: errmsg
+    logical,            intent(in),  optional :: read_slab
+
+    call wpsim_set_ok(stat, errmsg)
+
+    if (.not. self%is_open .or. self%mode /= WPSIM_MODE_READ) then
+      call wpsim_handle_error(WPSIM_ERR_STATE, &
+        'Cannot read_at: file is not open in read mode.', stat, errmsg)
+      return
+    end if
+
+    if (pos < 1_i64) then
+      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
+        'Byte offset pos must be >= 1.', stat, errmsg)
+      return
+    end if
+
+    call record%read(self%iunit, stat=stat, errmsg=errmsg, read_slab=read_slab, pos=pos)
+  end subroutine read_record_at
 
   subroutine read_records(self, stat, errmsg, read_slab)
     class(wpsim_file), intent(inout)         :: self

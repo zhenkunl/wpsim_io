@@ -9,6 +9,17 @@ add_test(
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 
+# Multi-file dataset test suite
+add_executable(test_wpsim_dataset test_wpsim_dataset.F90)
+wpsim_configure_target_options(test_wpsim_dataset)
+target_link_libraries(test_wpsim_dataset PRIVATE wpsim_io::wpsim_io)
+
+add_test(
+  NAME test_wpsim_dataset
+  COMMAND test_wpsim_dataset "${CMAKE_SOURCE_DIR}/data/FILE:2013-08-11_00"
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+)
+
 # Verify downstream caller compiled with 64-bit default real still works cleanly
 add_executable(test_real8_caller test_real8_caller.F90)
 target_link_libraries(test_real8_caller PRIVATE wpsim_io::wpsim_io)

@@ -30,6 +30,7 @@ module wpsim_fields
   public :: wpsim_field3d_soil
   public :: wpsim_record
   public :: wpsim_write_field_to_unit
+  public :: wpsim_normalize_hdate
 
   type, abstract :: wpsim_field
     private
@@ -119,7 +120,7 @@ contains
   ! Internal helpers: hdate normalization & built-in metadata defaults
   !---------------------------------------------------------------------
 
-  subroutine normalize_hdate(input_date, hdate_out, stat, errmsg)
+  subroutine wpsim_normalize_hdate(input_date, hdate_out, stat, errmsg)
     character(len=*), intent(in)            :: input_date
     character(len=24), intent(out)          :: hdate_out
     integer(ip),      intent(out), optional :: stat
@@ -151,7 +152,7 @@ contains
     end if
 
     hdate_out = input_date(1:dlen)
-  end subroutine normalize_hdate
+  end subroutine wpsim_normalize_hdate
 
   pure subroutine lookup_field2d_defaults(name, found, xlvl, units, desc)
     character(len=*),  intent(in)  :: name
@@ -337,7 +338,7 @@ contains
       return
     end if
 
-    call normalize_hdate(hdate, norm_date, stat=lstat, errmsg=lerrmsg)
+    call wpsim_normalize_hdate(hdate, norm_date, stat=lstat, errmsg=lerrmsg)
     if (lstat /= WPSIM_OK) then
       call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
       return
@@ -431,7 +432,7 @@ contains
       end if
     end if
 
-    call normalize_hdate(hdate, norm_date, stat=lstat, errmsg=lerrmsg)
+    call wpsim_normalize_hdate(hdate, norm_date, stat=lstat, errmsg=lerrmsg)
     if (lstat /= WPSIM_OK) then
       call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
       return
@@ -535,7 +536,7 @@ contains
       end if
     end do
 
-    call normalize_hdate(hdate, norm_date, stat=lstat, errmsg=lerrmsg)
+    call wpsim_normalize_hdate(hdate, norm_date, stat=lstat, errmsg=lerrmsg)
     if (lstat /= WPSIM_OK) then
       call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
       return
@@ -722,16 +723,17 @@ contains
     self%field = field
   end subroutine init_record
 
-  subroutine read_record(self, iunit, eof, stat, errmsg, read_slab)
+  subroutine read_record(self, iunit, eof, stat, errmsg, read_slab, pos)
     class(wpsim_record), intent(out)           :: self
     integer,             intent(in)            :: iunit
     logical,             intent(out), optional :: eof
     integer(ip),         intent(out), optional :: stat
     character(len=*),    intent(out), optional :: errmsg
     logical,             intent(in),  optional :: read_slab
+    integer(i64),        intent(in),  optional :: pos
 
     integer(i64)       :: rec_bytes, expected_slab_bytes
-    integer            :: expected_proj_bytes, pos
+    integer            :: expected_proj_bytes, bpos
     integer(ip)        :: lstat
     logical            :: local_eof, load_slab
     integer(i8)        :: ver_buf(4), meta_buf(156), proj_buf(40), wind_buf(4)
@@ -744,7 +746,7 @@ contains
 
     ! --- Record 1: format version (4 bytes, 1 read call) ---
     call stream_read_framed(iunit, 4, ver_buf, allow_eof=.true., &
-                            eof=local_eof, stat=lstat, errmsg=lerrmsg)
+                            eof=local_eof, stat=lstat, errmsg=lerrmsg, pos=pos)
     if (lstat /= WPSIM_OK) then
       call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
       return
@@ -758,8 +760,8 @@ contains
       return
     end if
 
-    pos = 1
-    call unpack_int32_be(ver_buf, pos, self%field%version)
+    bpos = 1
+    call unpack_int32_be(ver_buf, bpos, self%field%version)
     if (self%field%version /= VERSION) then
       call wpsim_handle_error(WPSIM_ERR_FORMAT, &
         'Unsupported WPS intermediate format version (only version 5 is supported).', stat, errmsg)
@@ -773,17 +775,17 @@ contains
       return
     end if
 
-    pos = 1
-    call unpack_chars(meta_buf, pos, self%field%hdate)
-    call unpack_real32_be(meta_buf, pos, self%field%xfcst)
-    call unpack_chars(meta_buf, pos, self%field%map_source)
-    call unpack_chars(meta_buf, pos, self%field%field)
-    call unpack_chars(meta_buf, pos, self%field%units)
-    call unpack_chars(meta_buf, pos, self%field%desc)
-    call unpack_real32_be(meta_buf, pos, self%field%xlvl)
-    call unpack_int32_be(meta_buf, pos, self%field%nx)
-    call unpack_int32_be(meta_buf, pos, self%field%ny)
-    call unpack_int32_be(meta_buf, pos, self%proj%iproj)
+    bpos = 1
+    call unpack_chars(meta_buf, bpos, self%field%hdate)
+    call unpack_real32_be(meta_buf, bpos, self%field%xfcst)
+    call unpack_chars(meta_buf, bpos, self%field%map_source)
+    call unpack_chars(meta_buf, bpos, self%field%field)
+    call unpack_chars(meta_buf, bpos, self%field%units)
+    call unpack_chars(meta_buf, bpos, self%field%desc)
+    call unpack_real32_be(meta_buf, bpos, self%field%xlvl)
+    call unpack_int32_be(meta_buf, bpos, self%field%nx)
+    call unpack_int32_be(meta_buf, bpos, self%field%ny)
+    call unpack_int32_be(meta_buf, bpos, self%proj%iproj)
 
     if (self%field%nx <= 0_ip .or. self%field%ny <= 0_ip) then
       call wpsim_handle_error(WPSIM_ERR_FORMAT, &
@@ -816,38 +818,38 @@ contains
       return
     end if
 
-    pos = 1
-    call unpack_chars(proj_buf, pos, self%proj%startloc)
-    call unpack_real32_be(proj_buf, pos, self%proj%startlat)
-    call unpack_real32_be(proj_buf, pos, self%proj%startlon)
+    bpos = 1
+    call unpack_chars(proj_buf, bpos, self%proj%startloc)
+    call unpack_real32_be(proj_buf, bpos, self%proj%startlat)
+    call unpack_real32_be(proj_buf, bpos, self%proj%startlon)
 
     select case (self%proj%iproj)
     case (IPROJ_LATLON)
-      call unpack_real32_be(proj_buf, pos, self%proj%deltalat)
-      call unpack_real32_be(proj_buf, pos, self%proj%deltalon)
-      call unpack_real32_be(proj_buf, pos, self%proj%earth_radius)
+      call unpack_real32_be(proj_buf, bpos, self%proj%deltalat)
+      call unpack_real32_be(proj_buf, bpos, self%proj%deltalon)
+      call unpack_real32_be(proj_buf, bpos, self%proj%earth_radius)
     case (IPROJ_MERCATOR)
-      call unpack_real32_be(proj_buf, pos, self%proj%dx)
-      call unpack_real32_be(proj_buf, pos, self%proj%dy)
-      call unpack_real32_be(proj_buf, pos, self%proj%truelat1)
-      call unpack_real32_be(proj_buf, pos, self%proj%earth_radius)
+      call unpack_real32_be(proj_buf, bpos, self%proj%dx)
+      call unpack_real32_be(proj_buf, bpos, self%proj%dy)
+      call unpack_real32_be(proj_buf, bpos, self%proj%truelat1)
+      call unpack_real32_be(proj_buf, bpos, self%proj%earth_radius)
     case (IPROJ_LAMBERT_CONFORMAL)
-      call unpack_real32_be(proj_buf, pos, self%proj%dx)
-      call unpack_real32_be(proj_buf, pos, self%proj%dy)
-      call unpack_real32_be(proj_buf, pos, self%proj%xlonc)
-      call unpack_real32_be(proj_buf, pos, self%proj%truelat1)
-      call unpack_real32_be(proj_buf, pos, self%proj%truelat2)
-      call unpack_real32_be(proj_buf, pos, self%proj%earth_radius)
+      call unpack_real32_be(proj_buf, bpos, self%proj%dx)
+      call unpack_real32_be(proj_buf, bpos, self%proj%dy)
+      call unpack_real32_be(proj_buf, bpos, self%proj%xlonc)
+      call unpack_real32_be(proj_buf, bpos, self%proj%truelat1)
+      call unpack_real32_be(proj_buf, bpos, self%proj%truelat2)
+      call unpack_real32_be(proj_buf, bpos, self%proj%earth_radius)
     case (IPROJ_GAUSSIAN)
-      call unpack_real32_be(proj_buf, pos, self%proj%nlats)
-      call unpack_real32_be(proj_buf, pos, self%proj%deltalon)
-      call unpack_real32_be(proj_buf, pos, self%proj%earth_radius)
+      call unpack_real32_be(proj_buf, bpos, self%proj%nlats)
+      call unpack_real32_be(proj_buf, bpos, self%proj%deltalon)
+      call unpack_real32_be(proj_buf, bpos, self%proj%earth_radius)
     case (IPROJ_POLAR_STEREOGRAPHIC)
-      call unpack_real32_be(proj_buf, pos, self%proj%dx)
-      call unpack_real32_be(proj_buf, pos, self%proj%dy)
-      call unpack_real32_be(proj_buf, pos, self%proj%xlonc)
-      call unpack_real32_be(proj_buf, pos, self%proj%truelat1)
-      call unpack_real32_be(proj_buf, pos, self%proj%earth_radius)
+      call unpack_real32_be(proj_buf, bpos, self%proj%dx)
+      call unpack_real32_be(proj_buf, bpos, self%proj%dy)
+      call unpack_real32_be(proj_buf, bpos, self%proj%xlonc)
+      call unpack_real32_be(proj_buf, bpos, self%proj%truelat1)
+      call unpack_real32_be(proj_buf, bpos, self%proj%earth_radius)
     end select
 
     ! --- Record 4: wind rotation flag (4 bytes, 1 read call) ---
@@ -856,8 +858,8 @@ contains
       call wpsim_handle_error(lstat, 'Failed reading wind rotation flag: ' // trim(lerrmsg), stat, errmsg)
       return
     end if
-    pos = 1
-    call unpack_logical_be(wind_buf, pos, self%proj%is_wind_grid_rel)
+    bpos = 1
+    call unpack_logical_be(wind_buf, bpos, self%proj%is_wind_grid_rel)
 
     ! --- Record 5: 2-D slab data (nx * ny * 4 bytes) ---
     expected_slab_bytes = int(self%field%nx, i64) * int(self%field%ny, i64) * 4_i64

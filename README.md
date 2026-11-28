@@ -317,7 +317,9 @@ The public umbrella module is `wpsim_io`.
 
 | Type                   | Purpose                               | Main procedures                                                             |
 | ---------------------- | ------------------------------------- | --------------------------------------------------------------------------- |
-| `wpsim_file`         | File lifecycle and record I/O         | `open()`, `read_next()`, `read()`, `num_records()`, `get_record()`, `find_records()`, `write()`, `print()`, `close()` |
+| `wpsim_file`         | Single-file lifecycle and record I/O  | `open()`, `tell()`, `read_next()`, `read_at()`, `read()`, `num_records()`, `get_record()`, `find_records()`, `write()`, `print()`, `close()` |
+| `wpsim_dataset`      | Multi-file streaming, lazy index & 3D/4D I/O | `open()`, `index()`, `read_next()`, `find_records()`, `get_record()`, `read_field2d_series()`, `read_field3d()`, `read_field4d()`, `write()`, `close()` |
+| `wpsim_index_entry`  | Lightweight offset index metadata     | `file_idx`, `byte_offset`, `hdate`, `field`, `xlvl`, `nx`, `ny`, `iproj`    |
 | `wpsim_record`       | A single intermediate-file record     | `init()`, `read()`, `write()`, `print()`, `get_proj()`, `get_field()`, `get_name()`, `get_xlvl()`, `get_slab()`, `slab_view()` |
 | `wpsim_proj`         | Grid projection metadata              | `init()`, `validate()`                                                    |
 | `wpsim_field2d`      | A two-dimensional field               | `init()`, `get_slab()`, `slab_view()`                                     |
@@ -365,6 +367,7 @@ wpsim_io/
 │   ├── wpsim_projection.F90
 │   ├── wpsim_fields.F90
 │   ├── wpsim_files.F90
+│   ├── wpsim_dataset.F90
 │   └── wpsim_io.F90
 ├── tests/       # Automated unit tests
 └── utils/       # Command-line utilities

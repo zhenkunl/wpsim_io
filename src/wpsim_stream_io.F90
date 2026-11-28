@@ -192,7 +192,7 @@ contains
   ! Batched framed header record I/O
   !---------------------------------------------------------------------
 
-  subroutine stream_read_framed(unit, expected_bytes, payload, allow_eof, eof, stat, errmsg)
+  subroutine stream_read_framed(unit, expected_bytes, payload, allow_eof, eof, stat, errmsg, pos)
     integer,          intent(in)            :: unit
     integer,          intent(in)            :: expected_bytes
     integer(i8),      intent(out)           :: payload(:)
@@ -200,6 +200,7 @@ contains
     logical,          intent(out), optional :: eof
     integer(ip),      intent(out), optional :: stat
     character(len=*), intent(out), optional :: errmsg
+    integer(i64),     intent(in),  optional :: pos
 
     integer(i8)  :: frame(expected_bytes + 8)
     integer      :: ios
@@ -212,7 +213,12 @@ contains
     pos_before = -1_i64
     file_size  = -1_i64
     if (allow_eof) then
-      inquire(unit=unit, pos=pos_before, size=file_size, iostat=ios)
+      if (present(pos)) then
+        inquire(unit=unit, size=file_size, iostat=ios)
+        pos_before = pos
+      else
+        inquire(unit=unit, pos=pos_before, size=file_size, iostat=ios)
+      end if
       if (ios /= 0) then
         call wpsim_handle_error(WPSIM_ERR_IO, 'Failed to query stream position/size.', stat, errmsg)
         return
@@ -227,7 +233,11 @@ contains
       end if
     end if
 
-    read(unit, iostat=ios) frame
+    if (present(pos)) then
+      read(unit, pos=pos, iostat=ios) frame
+    else
+      read(unit, iostat=ios) frame
+    end if
     if (ios == iostat_end) then
       if (allow_eof .and. file_size < 0_i64) then
         if (present(eof)) then

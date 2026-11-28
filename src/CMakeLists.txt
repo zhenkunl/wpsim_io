@@ -6,6 +6,7 @@ set(
   "${dir}/wpsim_projection.F90"
   "${dir}/wpsim_fields.F90"
   "${dir}/wpsim_files.F90"
+  "${dir}/wpsim_dataset.F90"
   "${dir}/wpsim_io.F90"
 )
 

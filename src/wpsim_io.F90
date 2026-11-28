@@ -2,7 +2,7 @@ module wpsim_io
 !-----------------------------------------------------------------------
 ! Public umbrella module for wpsim_io
 !-----------------------------------------------------------------------
-  use wpsim_constants,  only: ip, wp,                                           &
+  use wpsim_constants,  only: ip, i64, wp,                                      &
                               IPROJ_LATLON, IPROJ_MERCATOR,                     &
                               IPROJ_LAMBERT_CONFORMAL, IPROJ_GAUSSIAN,          &
                               IPROJ_POLAR_STEREOGRAPHIC,                        &
@@ -17,10 +17,11 @@ module wpsim_io
   use wpsim_projection, only: wpsim_proj
   use wpsim_fields,     only: wpsim_field, wpsim_field2d, wpsim_field3d,        &
                               wpsim_field3d_soil, wpsim_record
-  use wpsim_files,      only: wpsim_file
+  use wpsim_files,       only: wpsim_file
+  use wpsim_dataset_mod, only: wpsim_dataset, wpsim_index_entry
   implicit none
 
-  public :: ip, wp
+  public :: ip, i64, wp
   public :: IPROJ_LATLON, IPROJ_MERCATOR, IPROJ_LAMBERT_CONFORMAL,              &
             IPROJ_GAUSSIAN, IPROJ_POLAR_STEREOGRAPHIC
   public :: SWCORNER, CENTER, VERSION, EARTH_RADIUS, XLVL_SURFACE, XLVL_MSLP,   &
@@ -32,4 +33,5 @@ module wpsim_io
   public :: wpsim_field, wpsim_field2d, wpsim_field3d, wpsim_field3d_soil,      &
             wpsim_record
   public :: wpsim_file
+  public :: wpsim_dataset, wpsim_index_entry
 end module wpsim_io
