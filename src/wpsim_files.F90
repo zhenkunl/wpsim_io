@@ -28,7 +28,6 @@ module wpsim_files
     integer(ip)                     :: nrecords = 0_ip
     type(wpsim_record), allocatable :: records(:)
   contains
-    procedure, public,  pass(self) :: create       => create_file
     procedure, public,  pass(self) :: open         => open_file
     procedure, public,  pass(self) :: close        => close_file
     procedure, public,  pass(self) :: rewind       => rewind_file
@@ -125,63 +124,34 @@ contains
     end if
   end subroutine build_file_path
 
-  subroutine create_file(self, file, dir, date, prefix, stat, errmsg)
+  pure function to_lower_ascii(str) result(out)
+    character(len=*), intent(in) :: str
+    character(len=len(str))      :: out
+    integer :: i, code
+
+    out = str
+    do i = 1, len(str)
+      code = iachar(str(i:i))
+      if (code >= iachar('A') .and. code <= iachar('Z')) then
+        out(i:i) = achar(code + 32)
+      end if
+    end do
+  end function to_lower_ascii
+
+  subroutine open_file(self, file, dir, date, prefix, mode, stat, errmsg)
     class(wpsim_file), intent(inout)         :: self
     character(len=*),  intent(in),  optional :: file
     character(len=*),  intent(in),  optional :: dir
     character(len=*),  intent(in),  optional :: date
     character(len=*),  intent(in),  optional :: prefix
+    character(len=*),  intent(in),  optional :: mode
     integer(ip),       intent(out), optional :: stat
     character(len=*),  intent(out), optional :: errmsg
 
     integer            :: ios
-    integer(ip)        :: lstat
-    character(len=256) :: lerrmsg
-
-    call wpsim_set_ok(stat, errmsg)
-
-    if (self%is_open) then
-      call wpsim_handle_error(WPSIM_ERR_STATE, &
-        'wpsim_file is already open; call close() before create().', stat, errmsg)
-      return
-    end if
-
-    call build_file_path(self, file=file, dir=dir, date=date, prefix=prefix, &
-                         stat=lstat, errmsg=lerrmsg)
-    if (lstat /= WPSIM_OK) then
-      call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
-      return
-    end if
-
-    call self%release()
-
-    open(newunit=self%iunit, file=trim(self%filename), access='stream', &
-         form='unformatted', action='write', status='replace', iostat=ios)
-    if (ios /= 0) then
-      self%iunit   = -1
-      self%is_open = .false.
-      self%mode    = WPSIM_MODE_CLOSED
-      call wpsim_handle_error(WPSIM_ERR_IO, &
-        'Cannot create WPS intermediate file: ' // trim(self%filename), stat, errmsg)
-      return
-    end if
-
-    self%is_open = .true.
-    self%mode    = WPSIM_MODE_WRITE
-  end subroutine create_file
-
-  subroutine open_file(self, file, dir, date, prefix, stat, errmsg)
-    class(wpsim_file), intent(inout)         :: self
-    character(len=*),  intent(in),  optional :: file
-    character(len=*),  intent(in),  optional :: dir
-    character(len=*),  intent(in),  optional :: date
-    character(len=*),  intent(in),  optional :: prefix
-    integer(ip),       intent(out), optional :: stat
-    character(len=*),  intent(out), optional :: errmsg
-
-    integer            :: ios
-    integer(ip)        :: lstat
-    logical            :: exist
+    integer(ip)        :: lstat, target_mode
+    logical            :: exist, is_append
+    character(len=16)  :: mode_str
     character(len=256) :: lerrmsg
 
     call wpsim_set_ok(stat, errmsg)
@@ -192,6 +162,35 @@ contains
       return
     end if
 
+    is_append = .false.
+    if (present(mode)) then
+      if (len_trim(adjustl(mode)) == 0 .or. len_trim(adjustl(mode)) > len(mode_str)) then
+        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
+          'Invalid open mode "' // trim(mode) // '": expected "r"/"read", "w"/"write", or "a"/"append".', &
+          stat, errmsg)
+        return
+      end if
+      mode_str = to_lower_ascii(trim(adjustl(mode)))
+    else
+      mode_str = 'r'
+    end if
+
+    select case (trim(mode_str))
+    case ('r', 'read')
+      target_mode = WPSIM_MODE_READ
+    case ('w', 'write')
+      target_mode = WPSIM_MODE_WRITE
+      is_append   = .false.
+    case ('a', 'append')
+      target_mode = WPSIM_MODE_WRITE
+      is_append   = .true.
+    case default
+      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
+        'Invalid open mode "' // trim(mode_str) // '": expected "r"/"read", "w"/"write", or "a"/"append".', &
+        stat, errmsg)
+      return
+    end select
+
     call build_file_path(self, file=file, dir=dir, date=date, prefix=prefix, &
                          stat=lstat, errmsg=lerrmsg)
     if (lstat /= WPSIM_OK) then
@@ -199,17 +198,28 @@ contains
       return
     end if
 
-    inquire(file=trim(self%filename), exist=exist)
-    if (.not. exist) then
-      call wpsim_handle_error(WPSIM_ERR_NOT_FOUND, &
-        'File does not exist: ' // trim(self%filename), stat, errmsg)
-      return
+    if (target_mode == WPSIM_MODE_READ) then
+      inquire(file=trim(self%filename), exist=exist)
+      if (.not. exist) then
+        call wpsim_handle_error(WPSIM_ERR_NOT_FOUND, &
+          'File does not exist: ' // trim(self%filename), stat, errmsg)
+        return
+      end if
     end if
 
     call self%release()
 
-    open(newunit=self%iunit, file=trim(self%filename), access='stream', &
-         form='unformatted', action='read', status='old', iostat=ios)
+    if (target_mode == WPSIM_MODE_READ) then
+      open(newunit=self%iunit, file=trim(self%filename), access='stream', &
+           form='unformatted', action='read', status='old', iostat=ios)
+    else if (is_append) then
+      open(newunit=self%iunit, file=trim(self%filename), access='stream', &
+           form='unformatted', action='write', status='unknown', position='append', iostat=ios)
+    else
+      open(newunit=self%iunit, file=trim(self%filename), access='stream', &
+           form='unformatted', action='write', status='replace', iostat=ios)
+    end if
+
     if (ios /= 0) then
       self%iunit   = -1
       self%is_open = .false.
@@ -220,7 +230,7 @@ contains
     end if
 
     self%is_open = .true.
-    self%mode    = WPSIM_MODE_READ
+    self%mode    = target_mode
   end subroutine open_file
 
   subroutine close_file(self, stat, errmsg)

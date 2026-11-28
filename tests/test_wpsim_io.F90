@@ -185,8 +185,8 @@ contains
                       is_wind_grid_rel=.true., startloc=CENTER, stat=stat)
     call assert_true(stat == WPSIM_OK, 'init polar stereographic proj')
 
-    call fw%create(file=test_path, stat=stat, errmsg=errmsg)
-    call assert_true(stat == WPSIM_OK, 'create projections file: ' // trim(errmsg))
+    call fw%open(file=test_path, mode='w', stat=stat, errmsg=errmsg)
+    call assert_true(stat == WPSIM_OK, 'open(mode=w) projections file: ' // trim(errmsg))
     do k = 1_ip, 5_ip
       call fld%init('TT', '2026-11-03_18:00:00', slab + real(k, wp), xfcst=real(k * 3_ip, wp), stat=stat)
       call assert_true(stat == WPSIM_OK, 'init field for proj')
@@ -295,18 +295,24 @@ contains
     f3d   = wpsim_field3d('TT', '2026-11-03_18', s3, levels, xfcst=12.0_wp)
     fsoil = wpsim_field3d_soil('ST', '2026-11-03_18', ss, layers, xfcst=12.0_wp)
 
-    call fw%create(dir='./', date='2026-11-03_18', prefix='TESTFILE:', stat=stat, errmsg=errmsg)
-    call assert_true(stat == WPSIM_OK, 'create with dir=./: ' // trim(errmsg))
+    call fw%open(dir='./', date='2026-11-03_18', prefix='TESTFILE:', mode='W', stat=stat, errmsg=errmsg)
+    call assert_true(stat == WPSIM_OK, 'open(mode=W) with dir=./: ' // trim(errmsg))
     call fw%write(proj, f_snowh, stat=stat)
     call assert_true(stat == WPSIM_OK, 'write f_snowh')
     call fw%write(proj, f3d, stat=stat)
     call assert_true(stat == WPSIM_OK, 'write f3d')
-    call fw%write(proj, fsoil, stat=stat)
-    call assert_true(stat == WPSIM_OK, 'write fsoil')
     call fw%close(stat=stat)
     call assert_true(stat == WPSIM_OK, 'close writer')
 
-    call fr%open(dir='.', date='2026-11-03_18', prefix='TESTFILE:', stat=stat, errmsg=errmsg)
+    ! Append soil records using mode='a'
+    call fw%open(dir='./', date='2026-11-03_18', prefix='TESTFILE:', mode='a', stat=stat, errmsg=errmsg)
+    call assert_true(stat == WPSIM_OK, 'open(mode=a) for append: ' // trim(errmsg))
+    call fw%write(proj, fsoil, stat=stat)
+    call assert_true(stat == WPSIM_OK, 'append fsoil')
+    call fw%close(stat=stat)
+    call assert_true(stat == WPSIM_OK, 'close appender')
+
+    call fr%open(dir='.', date='2026-11-03_18', prefix='TESTFILE:', mode='read', stat=stat, errmsg=errmsg)
     call assert_true(stat == WPSIM_OK, 'reopen with dir=.: ' // trim(errmsg))
     call fr%read(stat=stat, errmsg=errmsg)
     call assert_true(stat == WPSIM_OK, 'read back 2d+3d+soil')
@@ -350,9 +356,11 @@ contains
     s2 = 1.0_wp
     s3 = 2.0_wp
 
-    ! 1. Missing file -> WPSIM_ERR_NOT_FOUND
+    ! 1. Missing file & invalid open mode
     call f%open(file='does_not_exist_12345.wpsim', stat=stat, errmsg=errmsg)
     call assert_true(stat == WPSIM_ERR_NOT_FOUND, 'missing file returns NOT_FOUND')
+    call f%open(file=empty_path, mode='x', stat=stat, errmsg=errmsg)
+    call assert_true(stat == WPSIM_ERR_INVALID_ARG, 'invalid open mode returns INVALID_ARG')
 
     ! 2. Empty file: open + close without read, then open + read + print + read_next
     open(newunit=u, file=empty_path, access='stream', form='unformatted', status='replace')

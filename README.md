@@ -170,14 +170,14 @@ program write_2d_field
 
     field = wpsim_field2d("TT", date, data)
 
-    call im_file%create(dir="./", date=date)
+    call im_file%open(dir="./", date=date, mode="w")
     call im_file%write(proj, field)
     call im_file%close()
 
 end program write_2d_field
 ```
 
-By default, `create()` uses the filename prefix `FILE:`. The example therefore creates a file named `FILE:2026-11-03_18` in the current directory. A different prefix can be supplied with the optional `prefix` argument. Alternatively, pass a complete output path using the `file` argument.
+By default, `open()` uses mode `"r"` (read) and filename prefix `FILE:`. Passing `mode="w"` (or `"write"`) creates/replaces a file for writing (for example `FILE:2026-11-03_18` in the current directory); passing `mode="a"` (or `"append"`) opens a file for appending records. A different prefix can be supplied with the optional `prefix` argument. Alternatively, pass a complete output path using the `file` argument.
 
 ### Write three-dimensional fields
 
@@ -317,14 +317,14 @@ The public umbrella module is `wpsim_io`.
 
 | Type                   | Purpose                               | Main procedures / constructors                                              |
 | ---------------------- | ------------------------------------- | --------------------------------------------------------------------------- |
-| `wpsim_file`         | File lifecycle and record I/O         | `create()`, `open()`, `read_next()`, `read()`, `num_records()`, `get_record()`, `find_records()`, `write()`, `print()`, `close()` |
+| `wpsim_file`         | File lifecycle and record I/O         | `open()`, `read_next()`, `read()`, `num_records()`, `get_record()`, `find_records()`, `write()`, `print()`, `close()` |
 | `wpsim_record`       | A single intermediate-file record     | `init()`, `read()`, `write()`, `print()`, `get_proj()`, `get_field()`, `get_name()`, `get_xlvl()`, `get_slab()`, `slab_view()` |
 | `wpsim_proj`         | Grid projection metadata              | `wpsim_proj(...)`, `init()`, `validate()`                                 |
 | `wpsim_field2d`      | A two-dimensional field               | `wpsim_field2d(...)`, `init()`, `get_slab()`, `slab_view()`               |
 | `wpsim_field3d`      | A field with multiple vertical levels | `wpsim_field3d(...)`, `init()`, `get_nz()`                                |
 | `wpsim_field3d_soil` | A field with multiple soil layers     | `wpsim_field3d_soil(...)`, `init()`, `get_nz()`                           |
 
-A file can be opened for reading by supplying either a complete `file` path or a `dir`, `date`, and optional `prefix`. For writing, use `create()` with the same argument conventions. The default prefix is `FILE:`.
+A file can be opened by supplying either a complete `file` path or a `dir`, `date`, and optional `prefix` (default `FILE:`), with optional `mode` (`"r"`/`"read"` default, `"w"`/`"write"` to create/overwrite, or `"a"`/`"append"` to append records).
 
 The field constructors accept optional metadata such as `units`, `map_source`, and `desc`. When omitted, the library supplies defaults for the field names currently recognized by the constructors. Supply all relevant metadata explicitly when working with other field definitions.
 
