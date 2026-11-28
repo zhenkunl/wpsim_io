@@ -3,7 +3,7 @@ module wpsim_fields
 ! Field types, WPS Intermediate Format v5 records, and stream I/O
 !-----------------------------------------------------------------------
   use iso_fortran_env, only: output_unit
-  use wpsim_constants, only: ip, i64, wp, VERSION, XLVL_SURFACE, XLVL_MSLP,       &
+  use wpsim_constants, only: i8, ip, i64, wp, VERSION, XLVL_SURFACE, XLVL_MSLP,   &
                              IPROJ_LATLON, IPROJ_MERCATOR,                        &
                              IPROJ_LAMBERT_CONFORMAL, IPROJ_GAUSSIAN,             &
                              IPROJ_POLAR_STEREOGRAPHIC,                           &
@@ -12,14 +12,15 @@ module wpsim_fields
                              WPSIM_ERR_INVALID_ARG, WPSIM_ERR_STATE,              &
                              wpsim_set_ok, wpsim_handle_error
   use wpsim_projection, only: wpsim_proj
-  use wpsim_stream_io,  only: stream_read_rec_begin, stream_read_rec_end,         &
+  use wpsim_stream_io,  only: stream_read_framed, stream_write_raw_bytes,         &
+                              stream_read_rec_begin, stream_read_rec_end,         &
                               stream_write_rec_begin, stream_write_rec_end,       &
-                              stream_read_int32, stream_write_int32,              &
-                              stream_read_real32, stream_write_real32,            &
-                              stream_read_logical, stream_write_logical,          &
-                              stream_read_chars, stream_write_chars,              &
                               stream_read_slab, stream_skip_slab_and_end,         &
-                              stream_write_slab
+                              stream_write_slab,                                  &
+                              pack_int32_be, unpack_int32_be,                     &
+                              pack_real32_be, unpack_real32_be,                   &
+                              pack_logical_be, unpack_logical_be,                 &
+                              pack_chars, unpack_chars, pack_framed_record
   implicit none
   private
 
@@ -28,6 +29,7 @@ module wpsim_fields
   public :: wpsim_field3d
   public :: wpsim_field3d_soil
   public :: wpsim_record
+  public :: wpsim_write_field_to_unit
 
   type, abstract :: wpsim_field
     private
@@ -820,9 +822,11 @@ contains
     character(len=*),    intent(out), optional :: errmsg
     logical,             intent(in),  optional :: read_slab
 
-    integer(i64)       :: rec_bytes, expected_proj_bytes, expected_slab_bytes
+    integer(i64)       :: rec_bytes, expected_slab_bytes
+    integer            :: expected_proj_bytes, pos
     integer(ip)        :: lstat
     logical            :: local_eof, load_slab
+    integer(i8)        :: ver_buf(4), meta_buf(156), proj_buf(40), wind_buf(4)
     character(len=256) :: lerrmsg
 
     call wpsim_set_ok(stat, errmsg)
@@ -830,9 +834,9 @@ contains
     load_slab = .true.
     if (present(read_slab)) load_slab = read_slab
 
-    ! --- Record 1: format version (4 bytes) ---
-    call stream_read_rec_begin(iunit, 4_i64, rec_bytes, allow_eof=.true., &
-                               eof=local_eof, stat=lstat, errmsg=lerrmsg)
+    ! --- Record 1: format version (4 bytes, 1 read call) ---
+    call stream_read_framed(iunit, 4, ver_buf, allow_eof=.true., &
+                            eof=local_eof, stat=lstat, errmsg=lerrmsg)
     if (lstat /= WPSIM_OK) then
       call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
       return
@@ -846,45 +850,32 @@ contains
       return
     end if
 
-    call stream_read_int32(iunit, self%field%version, stat=lstat, errmsg=lerrmsg)
-    if (lstat /= WPSIM_OK) then
-      call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
-      return
-    end if
-    call stream_read_rec_end(iunit, 4_i64, stat=lstat, errmsg=lerrmsg)
-    if (lstat /= WPSIM_OK) then
-      call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
-      return
-    end if
-
+    pos = 1
+    call unpack_int32_be(ver_buf, pos, self%field%version)
     if (self%field%version /= VERSION) then
       call wpsim_handle_error(WPSIM_ERR_FORMAT, &
         'Unsupported WPS intermediate format version (only version 5 is supported).', stat, errmsg)
       return
     end if
 
-    ! --- Record 2: field metadata (156 bytes) ---
-    call stream_read_rec_begin(iunit, 156_i64, rec_bytes, allow_eof=.false., stat=lstat, errmsg=lerrmsg)
-    if (lstat /= WPSIM_OK) then
-      call wpsim_handle_error(lstat, 'Failed reading metadata record header: ' // trim(lerrmsg), stat, errmsg)
-      return
-    end if
-
-    call stream_read_chars(iunit, self%field%hdate, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%field%xfcst, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_read_chars(iunit, self%field%map_source, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_read_chars(iunit, self%field%field, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_read_chars(iunit, self%field%units, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_read_chars(iunit, self%field%desc, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%field%xlvl, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_read_int32(iunit, self%field%nx, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_read_int32(iunit, self%field%ny, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_read_int32(iunit, self%proj%iproj, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_read_rec_end(iunit, 156_i64, stat=lstat, errmsg=lerrmsg)
+    ! --- Record 2: field metadata (156 bytes, 1 read call) ---
+    call stream_read_framed(iunit, 156, meta_buf, allow_eof=.false., stat=lstat, errmsg=lerrmsg)
     if (lstat /= WPSIM_OK) then
       call wpsim_handle_error(lstat, 'Failed reading field metadata: ' // trim(lerrmsg), stat, errmsg)
       return
     end if
+
+    pos = 1
+    call unpack_chars(meta_buf, pos, self%field%hdate)
+    call unpack_real32_be(meta_buf, pos, self%field%xfcst)
+    call unpack_chars(meta_buf, pos, self%field%map_source)
+    call unpack_chars(meta_buf, pos, self%field%field)
+    call unpack_chars(meta_buf, pos, self%field%units)
+    call unpack_chars(meta_buf, pos, self%field%desc)
+    call unpack_real32_be(meta_buf, pos, self%field%xlvl)
+    call unpack_int32_be(meta_buf, pos, self%field%nx)
+    call unpack_int32_be(meta_buf, pos, self%field%ny)
+    call unpack_int32_be(meta_buf, pos, self%proj%iproj)
 
     if (self%field%nx <= 0_ip .or. self%field%ny <= 0_ip) then
       call wpsim_handle_error(WPSIM_ERR_FORMAT, &
@@ -892,80 +883,73 @@ contains
       return
     end if
 
-    ! --- Record 3: map projection ---
+    ! --- Record 3: map projection (28..40 bytes, 1 read call) ---
     select case (self%proj%iproj)
     case (IPROJ_LATLON)
-      expected_proj_bytes = 28_i64
+      expected_proj_bytes = 28
     case (IPROJ_MERCATOR)
-      expected_proj_bytes = 32_i64
+      expected_proj_bytes = 32
     case (IPROJ_LAMBERT_CONFORMAL)
-      expected_proj_bytes = 40_i64
+      expected_proj_bytes = 40
     case (IPROJ_GAUSSIAN)
-      expected_proj_bytes = 28_i64
+      expected_proj_bytes = 28
     case (IPROJ_POLAR_STEREOGRAPHIC)
-      expected_proj_bytes = 36_i64
+      expected_proj_bytes = 36
     case default
       call wpsim_handle_error(WPSIM_ERR_FORMAT, &
         'Unsupported map projection code in WPS intermediate file.', stat, errmsg)
       return
     end select
 
-    call stream_read_rec_begin(iunit, expected_proj_bytes, rec_bytes, allow_eof=.false., &
-                               stat=lstat, errmsg=lerrmsg)
-    if (lstat /= WPSIM_OK) then
-      call wpsim_handle_error(lstat, 'Failed reading projection record header: ' // trim(lerrmsg), stat, errmsg)
-      return
-    end if
-
-    call stream_read_chars(iunit, self%proj%startloc, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%startlat, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%startlon, stat=lstat, errmsg=lerrmsg)
-
-    if (lstat == WPSIM_OK) then
-      select case (self%proj%iproj)
-      case (IPROJ_LATLON)
-        call stream_read_real32(iunit, self%proj%deltalat, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%deltalon, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%earth_radius, stat=lstat, errmsg=lerrmsg)
-      case (IPROJ_MERCATOR)
-        call stream_read_real32(iunit, self%proj%dx, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%dy, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%truelat1, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%earth_radius, stat=lstat, errmsg=lerrmsg)
-      case (IPROJ_LAMBERT_CONFORMAL)
-        call stream_read_real32(iunit, self%proj%dx, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%dy, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%xlonc, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%truelat1, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%truelat2, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%earth_radius, stat=lstat, errmsg=lerrmsg)
-      case (IPROJ_GAUSSIAN)
-        call stream_read_real32(iunit, self%proj%nlats, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%deltalon, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%earth_radius, stat=lstat, errmsg=lerrmsg)
-      case (IPROJ_POLAR_STEREOGRAPHIC)
-        call stream_read_real32(iunit, self%proj%dx, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%dy, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%xlonc, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%truelat1, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_read_real32(iunit, self%proj%earth_radius, stat=lstat, errmsg=lerrmsg)
-      end select
-    end if
-
-    if (lstat == WPSIM_OK) call stream_read_rec_end(iunit, expected_proj_bytes, stat=lstat, errmsg=lerrmsg)
+    call stream_read_framed(iunit, expected_proj_bytes, proj_buf, allow_eof=.false., &
+                            stat=lstat, errmsg=lerrmsg)
     if (lstat /= WPSIM_OK) then
       call wpsim_handle_error(lstat, 'Failed reading projection record: ' // trim(lerrmsg), stat, errmsg)
       return
     end if
 
-    ! --- Record 4: wind rotation flag (4 bytes) ---
-    call stream_read_rec_begin(iunit, 4_i64, rec_bytes, allow_eof=.false., stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_read_logical(iunit, self%proj%is_wind_grid_rel, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_read_rec_end(iunit, 4_i64, stat=lstat, errmsg=lerrmsg)
+    pos = 1
+    call unpack_chars(proj_buf, pos, self%proj%startloc)
+    call unpack_real32_be(proj_buf, pos, self%proj%startlat)
+    call unpack_real32_be(proj_buf, pos, self%proj%startlon)
+
+    select case (self%proj%iproj)
+    case (IPROJ_LATLON)
+      call unpack_real32_be(proj_buf, pos, self%proj%deltalat)
+      call unpack_real32_be(proj_buf, pos, self%proj%deltalon)
+      call unpack_real32_be(proj_buf, pos, self%proj%earth_radius)
+    case (IPROJ_MERCATOR)
+      call unpack_real32_be(proj_buf, pos, self%proj%dx)
+      call unpack_real32_be(proj_buf, pos, self%proj%dy)
+      call unpack_real32_be(proj_buf, pos, self%proj%truelat1)
+      call unpack_real32_be(proj_buf, pos, self%proj%earth_radius)
+    case (IPROJ_LAMBERT_CONFORMAL)
+      call unpack_real32_be(proj_buf, pos, self%proj%dx)
+      call unpack_real32_be(proj_buf, pos, self%proj%dy)
+      call unpack_real32_be(proj_buf, pos, self%proj%xlonc)
+      call unpack_real32_be(proj_buf, pos, self%proj%truelat1)
+      call unpack_real32_be(proj_buf, pos, self%proj%truelat2)
+      call unpack_real32_be(proj_buf, pos, self%proj%earth_radius)
+    case (IPROJ_GAUSSIAN)
+      call unpack_real32_be(proj_buf, pos, self%proj%nlats)
+      call unpack_real32_be(proj_buf, pos, self%proj%deltalon)
+      call unpack_real32_be(proj_buf, pos, self%proj%earth_radius)
+    case (IPROJ_POLAR_STEREOGRAPHIC)
+      call unpack_real32_be(proj_buf, pos, self%proj%dx)
+      call unpack_real32_be(proj_buf, pos, self%proj%dy)
+      call unpack_real32_be(proj_buf, pos, self%proj%xlonc)
+      call unpack_real32_be(proj_buf, pos, self%proj%truelat1)
+      call unpack_real32_be(proj_buf, pos, self%proj%earth_radius)
+    end select
+
+    ! --- Record 4: wind rotation flag (4 bytes, 1 read call) ---
+    call stream_read_framed(iunit, 4, wind_buf, allow_eof=.false., stat=lstat, errmsg=lerrmsg)
     if (lstat /= WPSIM_OK) then
       call wpsim_handle_error(lstat, 'Failed reading wind rotation flag: ' // trim(lerrmsg), stat, errmsg)
       return
     end if
+    pos = 1
+    call unpack_logical_be(wind_buf, pos, self%proj%is_wind_grid_rel)
 
     ! --- Record 5: 2-D slab data (nx * ny * 4 bytes) ---
     expected_slab_bytes = int(self%field%nx, i64) * int(self%field%ny, i64) * 4_i64
@@ -991,24 +975,140 @@ contains
     end if
   end subroutine read_record
 
+  subroutine write_raw_record(iunit, proj, version, hdate, xfcst, map_source, &
+                              field_name, units, desc, xlvl, slab, stat, errmsg)
+    integer,           intent(in)            :: iunit
+    type(wpsim_proj),  intent(in)            :: proj
+    integer(ip),       intent(in)            :: version
+    character(len=24), intent(in)            :: hdate
+    real(wp),          intent(in)            :: xfcst
+    character(len=32), intent(in)            :: map_source
+    character(len=9),  intent(in)            :: field_name
+    character(len=25), intent(in)            :: units
+    character(len=46), intent(in)            :: desc
+    real(wp),          intent(in)            :: xlvl
+    real(wp),          intent(in)            :: slab(:, :)
+    integer(ip),       intent(out), optional :: stat
+    character(len=*),  intent(out), optional :: errmsg
+
+    integer(ip)        :: nx, ny, lstat
+    integer(i64)       :: slab_bytes
+    integer            :: pos, hpos, proj_bytes
+    integer(i8)        :: ver_buf(4), meta_buf(156), proj_buf(40), wind_buf(4)
+    integer(i8)        :: hdr_buf(256) ! max 12 + 164 + 48 + 12 = 236 bytes
+    character(len=256) :: lerrmsg
+
+    call wpsim_set_ok(stat, errmsg)
+
+    call proj%validate(stat=lstat, errmsg=lerrmsg)
+    if (lstat /= WPSIM_OK) then
+      call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
+      return
+    end if
+
+    nx = int(size(slab, 1), ip)
+    ny = int(size(slab, 2), ip)
+    if (nx <= 0_ip .or. ny <= 0_ip) then
+      call wpsim_handle_error(WPSIM_ERR_STATE, &
+        'Cannot write record with empty slab dimensions.', stat, errmsg)
+      return
+    end if
+
+    ! Pack all 4 header records into one contiguous buffer (1 write call!)
+    hpos = 1
+
+    ! Record 1: version (4 bytes)
+    pos = 1
+    call pack_int32_be(ver_buf, pos, version)
+    call pack_framed_record(hdr_buf, hpos, ver_buf, 4)
+
+    ! Record 2: field metadata (156 bytes)
+    pos = 1
+    call pack_chars(meta_buf, pos, hdate)
+    call pack_real32_be(meta_buf, pos, xfcst)
+    call pack_chars(meta_buf, pos, map_source)
+    call pack_chars(meta_buf, pos, field_name)
+    call pack_chars(meta_buf, pos, units)
+    call pack_chars(meta_buf, pos, desc)
+    call pack_real32_be(meta_buf, pos, xlvl)
+    call pack_int32_be(meta_buf, pos, nx)
+    call pack_int32_be(meta_buf, pos, ny)
+    call pack_int32_be(meta_buf, pos, proj%iproj)
+    call pack_framed_record(hdr_buf, hpos, meta_buf, 156)
+
+    ! Record 3: map projection (28..40 bytes)
+    pos = 1
+    call pack_chars(proj_buf, pos, proj%startloc)
+    call pack_real32_be(proj_buf, pos, proj%startlat)
+    call pack_real32_be(proj_buf, pos, proj%startlon)
+
+    select case (proj%iproj)
+    case (IPROJ_LATLON)
+      call pack_real32_be(proj_buf, pos, proj%deltalat)
+      call pack_real32_be(proj_buf, pos, proj%deltalon)
+      call pack_real32_be(proj_buf, pos, proj%earth_radius)
+      proj_bytes = 28
+    case (IPROJ_MERCATOR)
+      call pack_real32_be(proj_buf, pos, proj%dx)
+      call pack_real32_be(proj_buf, pos, proj%dy)
+      call pack_real32_be(proj_buf, pos, proj%truelat1)
+      call pack_real32_be(proj_buf, pos, proj%earth_radius)
+      proj_bytes = 32
+    case (IPROJ_LAMBERT_CONFORMAL)
+      call pack_real32_be(proj_buf, pos, proj%dx)
+      call pack_real32_be(proj_buf, pos, proj%dy)
+      call pack_real32_be(proj_buf, pos, proj%xlonc)
+      call pack_real32_be(proj_buf, pos, proj%truelat1)
+      call pack_real32_be(proj_buf, pos, proj%truelat2)
+      call pack_real32_be(proj_buf, pos, proj%earth_radius)
+      proj_bytes = 40
+    case (IPROJ_GAUSSIAN)
+      call pack_real32_be(proj_buf, pos, proj%nlats)
+      call pack_real32_be(proj_buf, pos, proj%deltalon)
+      call pack_real32_be(proj_buf, pos, proj%earth_radius)
+      proj_bytes = 28
+    case (IPROJ_POLAR_STEREOGRAPHIC)
+      call pack_real32_be(proj_buf, pos, proj%dx)
+      call pack_real32_be(proj_buf, pos, proj%dy)
+      call pack_real32_be(proj_buf, pos, proj%xlonc)
+      call pack_real32_be(proj_buf, pos, proj%truelat1)
+      call pack_real32_be(proj_buf, pos, proj%earth_radius)
+      proj_bytes = 36
+    case default
+      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, 'Unsupported map projection code.', stat, errmsg)
+      return
+    end select
+    call pack_framed_record(hdr_buf, hpos, proj_buf, proj_bytes)
+
+    ! Record 4: wind rotation flag (4 bytes)
+    pos = 1
+    call pack_logical_be(wind_buf, pos, proj%is_wind_grid_rel)
+    call pack_framed_record(hdr_buf, hpos, wind_buf, 4)
+
+    ! Emit Records 1..4 in a single stream write
+    call stream_write_raw_bytes(iunit, hdr_buf, hpos - 1, stat=lstat, errmsg=lerrmsg)
+    if (lstat /= WPSIM_OK) then
+      call wpsim_handle_error(lstat, 'Failed writing WPS record headers: ' // trim(lerrmsg), stat, errmsg)
+      return
+    end if
+
+    ! Record 5: 2-D slab data
+    slab_bytes = int(nx, i64) * int(ny, i64) * 4_i64
+    call stream_write_rec_begin(iunit, slab_bytes, stat=lstat, errmsg=lerrmsg)
+    if (lstat == WPSIM_OK) call stream_write_slab(iunit, slab, stat=lstat, errmsg=lerrmsg)
+    if (lstat == WPSIM_OK) call stream_write_rec_end(iunit, slab_bytes, stat=lstat, errmsg=lerrmsg)
+    if (lstat /= WPSIM_OK) then
+      call wpsim_handle_error(lstat, 'Failed writing slab data: ' // trim(lerrmsg), stat, errmsg)
+    end if
+  end subroutine write_raw_record
+
   subroutine write_record(self, iunit, stat, errmsg)
     class(wpsim_record), intent(in)            :: self
     integer,             intent(in)            :: iunit
     integer(ip),         intent(out), optional :: stat
     character(len=*),    intent(out), optional :: errmsg
 
-    integer(i64)       :: proj_bytes, slab_bytes
-    integer(ip)        :: lstat
-    character(len=256) :: lerrmsg
-
     call wpsim_set_ok(stat, errmsg)
-
-    call self%proj%validate(stat=lstat, errmsg=lerrmsg)
-    if (lstat /= WPSIM_OK) then
-      call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
-      return
-    end if
-
     if (.not. allocated(self%field%slab)) then
       call wpsim_handle_error(WPSIM_ERR_STATE, &
         'Cannot write record with unallocated slab data.', stat, errmsg)
@@ -1023,111 +1123,71 @@ contains
       return
     end if
 
-    ! --- Record 1: version (4 bytes) ---
-    call stream_write_rec_begin(iunit, 4_i64, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_int32(iunit, self%field%version, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_rec_end(iunit, 4_i64, stat=lstat, errmsg=lerrmsg)
-    if (lstat /= WPSIM_OK) then
-      call wpsim_handle_error(lstat, 'Failed writing format version: ' // trim(lerrmsg), stat, errmsg)
-      return
-    end if
-
-    ! --- Record 2: field metadata (156 bytes) ---
-    call stream_write_rec_begin(iunit, 156_i64, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_chars(iunit, self%field%hdate, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%field%xfcst, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_chars(iunit, self%field%map_source, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_chars(iunit, self%field%field, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_chars(iunit, self%field%units, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_chars(iunit, self%field%desc, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%field%xlvl, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_int32(iunit, self%field%nx, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_int32(iunit, self%field%ny, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_int32(iunit, self%proj%iproj, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_rec_end(iunit, 156_i64, stat=lstat, errmsg=lerrmsg)
-    if (lstat /= WPSIM_OK) then
-      call wpsim_handle_error(lstat, 'Failed writing field metadata: ' // trim(lerrmsg), stat, errmsg)
-      return
-    end if
-
-    ! --- Record 3: map projection ---
-    select case (self%proj%iproj)
-    case (IPROJ_LATLON)
-      proj_bytes = 28_i64
-    case (IPROJ_MERCATOR)
-      proj_bytes = 32_i64
-    case (IPROJ_LAMBERT_CONFORMAL)
-      proj_bytes = 40_i64
-    case (IPROJ_GAUSSIAN)
-      proj_bytes = 28_i64
-    case (IPROJ_POLAR_STEREOGRAPHIC)
-      proj_bytes = 36_i64
-    case default
-      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, 'Unsupported map projection code.', stat, errmsg)
-      return
-    end select
-
-    call stream_write_rec_begin(iunit, proj_bytes, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_chars(iunit, self%proj%startloc, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%startlat, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%startlon, stat=lstat, errmsg=lerrmsg)
-
-    if (lstat == WPSIM_OK) then
-      select case (self%proj%iproj)
-      case (IPROJ_LATLON)
-        call stream_write_real32(iunit, self%proj%deltalat, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%deltalon, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%earth_radius, stat=lstat, errmsg=lerrmsg)
-      case (IPROJ_MERCATOR)
-        call stream_write_real32(iunit, self%proj%dx, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%dy, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%truelat1, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%earth_radius, stat=lstat, errmsg=lerrmsg)
-      case (IPROJ_LAMBERT_CONFORMAL)
-        call stream_write_real32(iunit, self%proj%dx, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%dy, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%xlonc, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%truelat1, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%truelat2, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%earth_radius, stat=lstat, errmsg=lerrmsg)
-      case (IPROJ_GAUSSIAN)
-        call stream_write_real32(iunit, self%proj%nlats, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%deltalon, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%earth_radius, stat=lstat, errmsg=lerrmsg)
-      case (IPROJ_POLAR_STEREOGRAPHIC)
-        call stream_write_real32(iunit, self%proj%dx, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%dy, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%xlonc, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%truelat1, stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call stream_write_real32(iunit, self%proj%earth_radius, stat=lstat, errmsg=lerrmsg)
-      end select
-    end if
-
-    if (lstat == WPSIM_OK) call stream_write_rec_end(iunit, proj_bytes, stat=lstat, errmsg=lerrmsg)
-    if (lstat /= WPSIM_OK) then
-      call wpsim_handle_error(lstat, 'Failed writing projection record: ' // trim(lerrmsg), stat, errmsg)
-      return
-    end if
-
-    ! --- Record 4: wind rotation flag (4 bytes) ---
-    call stream_write_rec_begin(iunit, 4_i64, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_logical(iunit, self%proj%is_wind_grid_rel, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_rec_end(iunit, 4_i64, stat=lstat, errmsg=lerrmsg)
-    if (lstat /= WPSIM_OK) then
-      call wpsim_handle_error(lstat, 'Failed writing wind rotation flag: ' // trim(lerrmsg), stat, errmsg)
-      return
-    end if
-
-    ! --- Record 5: 2-D slab data ---
-    slab_bytes = int(self%field%nx, i64) * int(self%field%ny, i64) * 4_i64
-    call stream_write_rec_begin(iunit, slab_bytes, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_slab(iunit, self%field%slab, stat=lstat, errmsg=lerrmsg)
-    if (lstat == WPSIM_OK) call stream_write_rec_end(iunit, slab_bytes, stat=lstat, errmsg=lerrmsg)
-    if (lstat /= WPSIM_OK) then
-      call wpsim_handle_error(lstat, 'Failed writing slab data: ' // trim(lerrmsg), stat, errmsg)
-      return
-    end if
+    call write_raw_record(iunit, self%proj, self%field%version, self%field%hdate,      &
+                          self%field%xfcst, self%field%map_source, self%field%field,   &
+                          self%field%units, self%field%desc, self%field%xlvl,          &
+                          self%field%slab, stat=stat, errmsg=errmsg)
   end subroutine write_record
+
+  subroutine wpsim_write_field_to_unit(iunit, proj, field, stat, errmsg)
+    integer,            intent(in)            :: iunit
+    type(wpsim_proj),   intent(in)            :: proj
+    class(wpsim_field), intent(in)            :: field
+    integer(ip),        intent(out), optional :: stat
+    character(len=*),   intent(out), optional :: errmsg
+
+    integer(ip)        :: k, lstat
+    character(len=256) :: lerrmsg
+
+    call wpsim_set_ok(stat, errmsg)
+
+    select type (field)
+    type is (wpsim_field2d)
+      if (.not. allocated(field%slab)) then
+        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
+          'Cannot write uninitialized wpsim_field2d (slab not allocated).', stat, errmsg)
+        return
+      end if
+      call write_raw_record(iunit, proj, field%version, field%hdate, field%xfcst,      &
+                            field%map_source, field%field, field%units, field%desc,    &
+                            field%xlvl, field%slab, stat=stat, errmsg=errmsg)
+    type is (wpsim_field3d)
+      if (.not. allocated(field%slab) .or. .not. allocated(field%levels)) then
+        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
+          'Cannot write uninitialized wpsim_field3d.', stat, errmsg)
+        return
+      end if
+      do k = 1_ip, field%nz
+        call write_raw_record(iunit, proj, field%version, field%hdate, field%xfcst,    &
+                              field%map_source, field%field, field%units, field%desc,  &
+                              field%levels(k), field%slab(:, :, k),                    &
+                              stat=lstat, errmsg=lerrmsg)
+        if (lstat /= WPSIM_OK) then
+          call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
+          return
+        end if
+      end do
+    type is (wpsim_field3d_soil)
+      if (.not. allocated(field%slab) .or. .not. allocated(field%name)) then
+        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
+          'Cannot write uninitialized wpsim_field3d_soil.', stat, errmsg)
+        return
+      end if
+      do k = 1_ip, field%nz
+        call write_raw_record(iunit, proj, field%version, field%hdate, field%xfcst,    &
+                              field%map_source, field%name(k), field%units, field%desc,&
+                              field%xlvl, field%slab(:, :, k),                         &
+                              stat=lstat, errmsg=lerrmsg)
+        if (lstat /= WPSIM_OK) then
+          call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
+          return
+        end if
+      end do
+    class default
+      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
+        'Unsupported wpsim_field concrete type in write().', stat, errmsg)
+    end select
+  end subroutine wpsim_write_field_to_unit
 
   subroutine print_record(self, unit, stat, errmsg)
     class(wpsim_record), intent(in)            :: self

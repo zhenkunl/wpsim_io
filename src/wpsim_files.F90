@@ -10,8 +10,7 @@ module wpsim_files
                               WPSIM_ERR_NOT_FOUND,                              &
                               wpsim_set_ok, wpsim_handle_error
   use wpsim_projection, only: wpsim_proj
-  use wpsim_fields,     only: wpsim_field, wpsim_field2d, wpsim_field3d,        &
-                              wpsim_field3d_soil, wpsim_record
+  use wpsim_fields,     only: wpsim_field, wpsim_record, wpsim_write_field_to_unit
   implicit none
   private
 
@@ -461,11 +460,6 @@ contains
     integer(ip),        intent(out), optional :: stat
     character(len=*),   intent(out), optional :: errmsg
 
-    type(wpsim_record)               :: record
-    type(wpsim_field2d), allocatable :: field2d(:)
-    integer(ip)                      :: i, field_size, lstat
-    character(len=256)               :: lerrmsg
-
     call wpsim_set_ok(stat, errmsg)
 
     if (.not. self%is_open .or. self%mode /= WPSIM_MODE_WRITE) then
@@ -474,47 +468,7 @@ contains
       return
     end if
 
-    call proj%validate(stat=lstat, errmsg=lerrmsg)
-    if (lstat /= WPSIM_OK) then
-      call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
-      return
-    end if
-
-    select type (field)
-    type is (wpsim_field2d)
-      call record%init(proj, field, stat=lstat, errmsg=lerrmsg)
-      if (lstat == WPSIM_OK) call record%write(self%iunit, stat=lstat, errmsg=lerrmsg)
-      if (lstat /= WPSIM_OK) then
-        call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
-        return
-      end if
-    type is (wpsim_field3d)
-      field2d = field%tofields()
-      field_size = int(size(field2d), ip)
-      do i = 1_ip, field_size
-        call record%init(proj, field2d(i), stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call record%write(self%iunit, stat=lstat, errmsg=lerrmsg)
-        if (lstat /= WPSIM_OK) then
-          call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
-          return
-        end if
-      end do
-    type is (wpsim_field3d_soil)
-      field2d = field%tofields()
-      field_size = int(size(field2d), ip)
-      do i = 1_ip, field_size
-        call record%init(proj, field2d(i), stat=lstat, errmsg=lerrmsg)
-        if (lstat == WPSIM_OK) call record%write(self%iunit, stat=lstat, errmsg=lerrmsg)
-        if (lstat /= WPSIM_OK) then
-          call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
-          return
-        end if
-      end do
-    class default
-      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-        'Unsupported wpsim_field concrete type in write().', stat, errmsg)
-      return
-    end select
+    call wpsim_write_field_to_unit(self%iunit, proj, field, stat=stat, errmsg=errmsg)
   end subroutine write_records
 
   subroutine release_records(self)
