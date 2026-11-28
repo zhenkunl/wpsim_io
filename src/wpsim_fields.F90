@@ -74,7 +74,6 @@ module wpsim_fields
   contains
     procedure, public, pass(self) :: init     => init_field3d
     procedure, public, pass(self) :: get_nz   => field3d_get_nz
-    procedure, public, pass(self) :: tofields => field3d_to_field2d
   end type wpsim_field3d
 
   type, extends(wpsim_field) :: wpsim_field3d_soil
@@ -86,7 +85,6 @@ module wpsim_fields
   contains
     procedure, public, pass(self) :: init     => init_field3d_soil
     procedure, public, pass(self) :: get_nz   => field3d_soil_get_nz
-    procedure, public, pass(self) :: tofields => field3d_soil_to_field2d
   end type wpsim_field3d_soil
 
   type :: wpsim_record
@@ -643,36 +641,6 @@ contains
     call self%init(field=field, hdate=hdate, slab=slab, layers=layers, units=units, &
                    map_source=map_source, desc=desc, xfcst=xfcst)
   end function wpsim_field3d_soil_constructor
-
-  function field3d_to_field2d(self) result(res)
-    class(wpsim_field3d), intent(in) :: self
-    type(wpsim_field2d), allocatable :: res(:)
-    integer(ip)                      :: i
-
-    allocate(res(self%nz))
-    do i = 1_ip, self%nz
-      call res(i)%init(field=trim(self%field), hdate=trim(self%hdate),     &
-                       slab=self%slab(:, :, i), xlvl=self%levels(i),       &
-                       units=trim(self%units),                             &
-                       map_source=trim(self%map_source),                   &
-                       desc=trim(self%desc), xfcst=self%xfcst)
-    end do
-  end function field3d_to_field2d
-
-  function field3d_soil_to_field2d(self) result(res)
-    class(wpsim_field3d_soil), intent(in) :: self
-    type(wpsim_field2d), allocatable      :: res(:)
-    integer(ip)                           :: i
-
-    allocate(res(self%nz))
-    do i = 1_ip, self%nz
-      call res(i)%init(field=trim(self%name(i)), hdate=trim(self%hdate),   &
-                       slab=self%slab(:, :, i), xlvl=self%xlvl,            &
-                       units=trim(self%units),                             &
-                       map_source=trim(self%map_source),                   &
-                       desc=trim(self%desc), xfcst=self%xfcst)
-    end do
-  end function field3d_soil_to_field2d
 
   !---------------------------------------------------------------------
   ! Read-only getters on wpsim_field / wpsim_field2d / wpsim_field3d

@@ -321,8 +321,8 @@ The public umbrella module is `wpsim_io`.
 | `wpsim_record`       | A single intermediate-file record     | `init()`, `read()`, `write()`, `print()`, `get_proj()`, `get_field()`, `get_name()`, `get_xlvl()`, `get_slab()`, `slab_view()` |
 | `wpsim_proj`         | Grid projection metadata              | `wpsim_proj(...)`, `init()`, `validate()`                                 |
 | `wpsim_field2d`      | A two-dimensional field               | `wpsim_field2d(...)`, `init()`, `get_slab()`, `slab_view()`               |
-| `wpsim_field3d`      | A field with multiple vertical levels | `wpsim_field3d(...)`, `init()`, `tofields()`                              |
-| `wpsim_field3d_soil` | A field with multiple soil layers     | `wpsim_field3d_soil(...)`, `init()`, `tofields()`                         |
+| `wpsim_field3d`      | A field with multiple vertical levels | `wpsim_field3d(...)`, `init()`, `get_nz()`                                |
+| `wpsim_field3d_soil` | A field with multiple soil layers     | `wpsim_field3d_soil(...)`, `init()`, `get_nz()`                           |
 
 A file can be opened for reading by supplying either a complete `file` path or a `dir`, `date`, and optional `prefix`. For writing, use `create()` with the same argument conventions. The default prefix is `FILE:`.
 
