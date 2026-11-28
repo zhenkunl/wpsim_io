@@ -2,6 +2,7 @@ set(dir "${CMAKE_CURRENT_SOURCE_DIR}")
 set(
   srcs
   "${dir}/wpsim_constants.F90"
+  "${dir}/wpsim_stream_io.F90"
   "${dir}/wpsim_projection.F90"
   "${dir}/wpsim_fields.F90"
   "${dir}/wpsim_files.F90"
@@ -18,6 +19,12 @@ add_library(
   "${PROJECT_NAME}"
   "${srcs}"
 )
+add_library(
+  "${PROJECT_NAME}::${PROJECT_NAME}"
+  ALIAS "${PROJECT_NAME}"
+)
+
+wpsim_configure_target_options("${PROJECT_NAME}")
 
 set_target_properties(
   "${PROJECT_NAME}"

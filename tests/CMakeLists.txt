@@ -1,0 +1,27 @@
+# Core unit test suite
+add_executable(test_wpsim_io test_wpsim_io.F90)
+wpsim_configure_target_options(test_wpsim_io)
+target_link_libraries(test_wpsim_io PRIVATE wpsim_io::wpsim_io)
+
+add_test(
+  NAME test_wpsim_io
+  COMMAND test_wpsim_io "${CMAKE_SOURCE_DIR}/data/FILE:2013-08-11_00"
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+)
+
+# Verify downstream caller compiled with 64-bit default real still works cleanly
+add_executable(test_real8_caller test_real8_caller.F90)
+target_link_libraries(test_real8_caller PRIVATE wpsim_io::wpsim_io)
+if(CMAKE_Fortran_COMPILER_ID MATCHES "GNU")
+  target_compile_options(test_real8_caller PRIVATE -fdefault-real-8 -Wall -Wextra)
+elseif(CMAKE_Fortran_COMPILER_ID MATCHES "NVHPC" OR CMAKE_Fortran_COMPILER_ID MATCHES "PGI")
+  target_compile_options(test_real8_caller PRIVATE -r8)
+elseif(CMAKE_Fortran_COMPILER_ID MATCHES "^Intel")
+  target_compile_options(test_real8_caller PRIVATE -r8)
+endif()
+
+add_test(
+  NAME test_real8_caller
+  COMMAND test_real8_caller "${CMAKE_SOURCE_DIR}/data/FILE:2013-08-11_00"
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+)

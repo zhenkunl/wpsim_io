@@ -1,6 +1,35 @@
 module wpsim_io
-  use wpsim_constants
-  use wpsim_projection
-  use wpsim_fields
-  use wpsim_files
+!-----------------------------------------------------------------------
+! Public umbrella module for wpsim_io
+!-----------------------------------------------------------------------
+  use wpsim_constants,  only: ip, wp,                                           &
+                              IPROJ_LATLON, IPROJ_MERCATOR,                     &
+                              IPROJ_LAMBERT_CONFORMAL, IPROJ_GAUSSIAN,          &
+                              IPROJ_POLAR_STEREOGRAPHIC,                        &
+                              SWCORNER, CENTER, VERSION, EARTH_RADIUS,          &
+                              XLVL_SURFACE, XLVL_MSLP,                          &
+                              UNDEF_INT, UNDEF_REAL, MAX_FILENAME_LEN,          &
+                              WPSIM_MODE_CLOSED, WPSIM_MODE_READ,               &
+                              WPSIM_MODE_WRITE,                                 &
+                              WPSIM_OK, WPSIM_EOF, WPSIM_ERR_IO,                &
+                              WPSIM_ERR_FORMAT, WPSIM_ERR_INVALID_ARG,          &
+                              WPSIM_ERR_STATE, WPSIM_ERR_NOT_FOUND
+  use wpsim_projection, only: wpsim_proj
+  use wpsim_fields,     only: wpsim_field, wpsim_field2d, wpsim_field3d,        &
+                              wpsim_field3d_soil, wpsim_record
+  use wpsim_files,      only: wpsim_file
+  implicit none
+
+  public :: ip, wp
+  public :: IPROJ_LATLON, IPROJ_MERCATOR, IPROJ_LAMBERT_CONFORMAL,              &
+            IPROJ_GAUSSIAN, IPROJ_POLAR_STEREOGRAPHIC
+  public :: SWCORNER, CENTER, VERSION, EARTH_RADIUS, XLVL_SURFACE, XLVL_MSLP,   &
+            UNDEF_INT, UNDEF_REAL, MAX_FILENAME_LEN
+  public :: WPSIM_MODE_CLOSED, WPSIM_MODE_READ, WPSIM_MODE_WRITE
+  public :: WPSIM_OK, WPSIM_EOF, WPSIM_ERR_IO, WPSIM_ERR_FORMAT,                &
+            WPSIM_ERR_INVALID_ARG, WPSIM_ERR_STATE, WPSIM_ERR_NOT_FOUND
+  public :: wpsim_proj
+  public :: wpsim_field, wpsim_field2d, wpsim_field3d, wpsim_field3d_soil,      &
+            wpsim_record
+  public :: wpsim_file
 end module wpsim_io

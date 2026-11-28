@@ -9,7 +9,7 @@ program wpsim_dump
   character(len=64)   :: n_string
   integer             :: status
   logical             :: exist
-  integer             :: n
+  integer(ip)         :: n
 
   argc = command_argument_count()
 
@@ -35,7 +35,6 @@ program wpsim_dump
 
   ! Second argument: optional number of fields
   if (argc == 1) then
-    ! Print all fields
     call dump_fields(trim(filename))
   else
     call get_command_argument(2, n_string, length=arg_length, status=status)
@@ -52,13 +51,11 @@ program wpsim_dump
     end if
 
     call dump_fields(trim(filename), n)
-
   end if
 
 contains
 
   subroutine usage()
-
     write(error_unit, '(a)') 'Usage: wpsim_dump <filename> [n]'
     write(error_unit, '(a)') ''
     write(error_unit, '(a)') 'Arguments:'
@@ -68,24 +65,20 @@ contains
     write(error_unit, '(a)') 'Examples:'
     write(error_unit, '(a)') '  wpsim_dump FILE:2013-08-11_00'
     write(error_unit, '(a)') '  wpsim_dump FILE:2013-08-11_00 5'
-
   end subroutine usage
 
   subroutine parse_positive_integer(string, value, ierr)
-
-    implicit none
     character(len=*), intent(in)  :: string
-    integer,          intent(out) :: value
+    integer(ip),      intent(out) :: value
     integer,          intent(out) :: ierr
 
-    integer                       :: i
-    integer                       :: length
+    integer :: i
+    integer :: length
 
-    value = 0
+    value = 0_ip
     ierr = 1
 
     length = len_trim(string)
-
     if (length == 0) return
 
     ! Only accept decimal digits
@@ -96,31 +89,62 @@ contains
     end do
 
     read(string, *, iostat=ierr) value
-
     if (ierr /= 0) return
 
-    if (value <= 0) then
+    if (value <= 0_ip) then
       ierr = 1
       return
     end if
 
     ierr = 0
-
   end subroutine parse_positive_integer
 
   subroutine dump_fields(file, top_n)
+    character(len=*), intent(in)           :: file
+    integer(ip),      intent(in), optional :: top_n
 
-    implicit none
-    character(len=*), intent(in)  :: file
-    integer, optional, intent(in) :: top_n
+    type(wpsim_file)   :: im_file
+    type(wpsim_record) :: rec
+    logical            :: eof
+    integer(ip)        :: stat, count, limit
+    character(len=256) :: errmsg
 
-    type(wpsim_file)    :: im_file
+    if (present(top_n)) then
+      limit = top_n
+    else
+      limit = huge(0_ip)
+    end if
 
-    call im_file%open(file=file)
-    call im_file%read()
-    call im_file%print(top_n)
-    call im_file%close()
+    call im_file%open(file=file, stat=stat, errmsg=errmsg)
+    if (stat /= WPSIM_OK) then
+      write(error_unit, '(a, a)') 'Error: ', trim(errmsg)
+      stop 1
+    end if
 
-end subroutine dump_fields
+    count = 0_ip
+    do while (count < limit)
+      call im_file%read_next(rec, eof=eof, stat=stat, errmsg=errmsg)
+      if (stat /= WPSIM_OK) then
+        write(error_unit, '(a, a)') 'Error: ', trim(errmsg)
+        call im_file%close(stat=stat)
+        stop 1
+      end if
+      if (eof) exit
+
+      call rec%print(stat=stat, errmsg=errmsg)
+      if (stat /= WPSIM_OK) then
+        write(error_unit, '(a, a)') 'Error: ', trim(errmsg)
+        call im_file%close(stat=stat)
+        stop 1
+      end if
+      count = count + 1_ip
+    end do
+
+    call im_file%close(stat=stat, errmsg=errmsg)
+    if (stat /= WPSIM_OK) then
+      write(error_unit, '(a, a)') 'Error: ', trim(errmsg)
+      stop 1
+    end if
+  end subroutine dump_fields
 
 end program wpsim_dump

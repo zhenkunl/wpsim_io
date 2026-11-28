@@ -1,6 +1,7 @@
 # Build wpsim_dump utility
 add_executable(wpsim_dump wpsim_dump.F90)
 
+wpsim_configure_target_options(wpsim_dump)
 target_link_libraries(wpsim_dump PRIVATE ${PROJECT_NAME})
 
 # Find the installed shared library relative to the executable.

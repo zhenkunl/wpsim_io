@@ -21,7 +21,9 @@ The library can be used to prepare meteorological input files for the WRF Prepro
   - Three-dimensional soil fields with layer-specific field names
 - Supports files containing multiple field records.
 - Provides an object-oriented API based on Fortran derived types and type-bound procedures.
-- Handles the format's big-endian representation through compiler-specific options configured by CMake.
+- Handles the format's big-endian representation and 4-byte sequential record markers directly via standard Fortran stream I/O with explicit 32-bit kinds (`int32`/`real32`), requiring no compiler-specific byte-swap flags.
+- Supports both streaming record-by-record reading (`read_next`) and in-memory indexed access (`read`, `num_records`, `get_record`, `find_records`).
+- Supports non-aborting error handling via optional `stat` and `errmsg` arguments.
 - Provides CMake build, install, and package-export support.
 - Includes the `wpsim_dump` command-line utility for inspecting WPS Intermediate files.
 
@@ -273,7 +275,7 @@ The fields listed here are the WRF Users Guide's minimum meteorological input se
 
 ### Important implementation note: field names and metadata
 
-The WRF Users' Guide names the 3-D geopotential-height field `GHT`. This naming convention has also been incorrectly adopted by many other libraries that process WPS intermediate files. However, the correct variable name is `HGT`, as specified by the metgrid name for Height in the WPS GFS variable table ([Vtable.GFS](https://github.com/wrf-model/WPS/blob/master/ungrib/Variable_Tables/Vtable.GFS)). Therefore, when writing a geopotential height field, `HGT` hould be passed as the field name. For example:
+The WRF Users' Guide names the 3-D geopotential-height field `GHT`. This naming convention has also been incorrectly adopted by many other libraries that process WPS intermediate files. However, the correct variable name is `HGT`, as specified by the metgrid name for Height in the WPS GFS variable table ([Vtable.GFS](https://github.com/wrf-model/WPS/blob/master/ungrib/Variable_Tables/Vtable.GFS)). Therefore, when writing a geopotential height field, `HGT` should be passed as the field name. For example:
 
 ```fortran
 field3d = wpsim_field3d( &
@@ -305,7 +307,7 @@ The projection type is constructed with `wpsim_proj`. The `iproj` values current
 |         1 | Mercator            | `startlat`, `startlon`, `dx`, `dy`, `truelat1`                          |
 |         3 | Lambert conformal   | `startlat`, `startlon`, `dx`, `dy`, `xlonc`, `truelat1`, `truelat2` |
 |         4 | Gaussian            | `startlat`, `startlon`, `nlats`, `deltalon`                               |
-|         5 | Polar stereographic | `startlat`, `startlon`, `xlonc`, `truelat1`                               |
+|         5 | Polar stereographic | `startlat`, `startlon`, `dx`, `dy`, `xlonc`, `truelat1`                           |
 
 Optional projection arguments include `earth_rad`, `is_wind_grid_rel`, and `startloc`. The default Earth radius is 6371.229 km, wind-grid-relative is false, and the start location is `SWCORNER`.
 
@@ -315,11 +317,12 @@ The public umbrella module is `wpsim_io`.
 
 | Type                   | Purpose                               | Main procedures / constructors                                              |
 | ---------------------- | ------------------------------------- | --------------------------------------------------------------------------- |
-| `wpsim_file`         | File lifecycle and record I/O         | `create()`, `open()`, `read()`, `write()`, `print()`, `close()` |
-| `wpsim_proj`         | Grid projection metadata              | `wpsim_proj(...)`                                                         |
-| `wpsim_field2d`      | A two-dimensional field               | `wpsim_field2d(...)`                                                      |
-| `wpsim_field3d`      | A field with multiple vertical levels | `wpsim_field3d(...)`, `tofields()`                                      |
-| `wpsim_field3d_soil` | A field with multiple soil layers     | `wpsim_field3d_soil(...)`, `tofields()`                                 |
+| `wpsim_file`         | File lifecycle and record I/O         | `create()`, `open()`, `read_next()`, `read()`, `num_records()`, `get_record()`, `find_records()`, `write()`, `print()`, `close()` |
+| `wpsim_record`       | A single intermediate-file record     | `init()`, `read()`, `write()`, `print()`, `get_proj()`, `get_field()`, `get_name()`, `get_xlvl()`, `get_slab()`, `slab_view()` |
+| `wpsim_proj`         | Grid projection metadata              | `wpsim_proj(...)`, `init()`, `validate()`                                 |
+| `wpsim_field2d`      | A two-dimensional field               | `wpsim_field2d(...)`, `init()`, `get_slab()`, `slab_view()`               |
+| `wpsim_field3d`      | A field with multiple vertical levels | `wpsim_field3d(...)`, `init()`, `tofields()`                              |
+| `wpsim_field3d_soil` | A field with multiple soil layers     | `wpsim_field3d_soil(...)`, `init()`, `tofields()`                         |
 
 A file can be opened for reading by supplying either a complete `file` path or a `dir`, `date`, and optional `prefix`. For writing, use `create()` with the same argument conventions. The default prefix is `FILE:`.
 
@@ -358,10 +361,12 @@ wpsim_io/
 ├── examples/    # Read and write examples
 ├── src/         # Fortran library source
 │   ├── wpsim_constants.F90
+│   ├── wpsim_stream_io.F90
 │   ├── wpsim_projection.F90
 │   ├── wpsim_fields.F90
 │   ├── wpsim_files.F90
 │   └── wpsim_io.F90
+├── tests/       # Automated unit tests
 └── utils/       # Command-line utilities
     └── wpsim_dump.F90
 ```
@@ -369,8 +374,7 @@ wpsim_io/
 ## Format and compatibility notes
 
 - The implementation currently supports Intermediate Format version 5.
-- The file is handled using Fortran unformatted I/O. CMake applies compiler-specific byte-order options for the supported compiler families.
-- Files should be read and written with compatible compiler/runtime settings so that the binary representation matches the WPS format.
+- Binary I/O is implemented with standard Fortran `access='stream'` using explicit 32-bit kinds (`int32`/`real32`), big-endian encoding, and 4-byte sequential record markers. Downstream projects and shared-library hosts do not need compiler-specific byte-swap flags.
 - A successful library write does not by itself validate that the resulting dataset contains every field required by `metgrid.exe` and `real.exe`.
 
 ## License

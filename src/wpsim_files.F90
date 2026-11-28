@@ -1,229 +1,542 @@
 module wpsim_files
-  use wpsim_constants
-  use wpsim_projection
-  use wpsim_fields
-
+!-----------------------------------------------------------------------
+! WPS Intermediate Format v5 file lifecycle, streaming & indexed I/O
+!-----------------------------------------------------------------------
+  use wpsim_constants,  only: ip, wp, MAX_FILENAME_LEN,                         &
+                              WPSIM_MODE_CLOSED, WPSIM_MODE_READ,               &
+                              WPSIM_MODE_WRITE,                                 &
+                              WPSIM_OK, WPSIM_EOF, WPSIM_ERR_IO,                &
+                              WPSIM_ERR_INVALID_ARG, WPSIM_ERR_STATE,           &
+                              WPSIM_ERR_NOT_FOUND,                              &
+                              wpsim_set_ok, wpsim_handle_error
+  use wpsim_projection, only: wpsim_proj
+  use wpsim_fields,     only: wpsim_field, wpsim_field2d, wpsim_field3d,        &
+                              wpsim_field3d_soil, wpsim_record
   implicit none
   private
+
   public :: wpsim_file
 
   type :: wpsim_file
     private
-    character(len=24)                :: hdate
-    character(len=MAX_FILENAME_LEN)  :: dir
-    character(len=MAX_FILENAME_LEN)  :: filename
-    character(len=MAX_FILENAME_LEN)  :: prefix
-    integer                          :: iunit
-    integer                          :: mode ! 1: read, 2: write
-    type(wpsim_record_link), pointer :: record_link
+    character(len=24)               :: hdate    = ''
+    character(len=MAX_FILENAME_LEN) :: dir      = ''
+    character(len=MAX_FILENAME_LEN) :: filename = ''
+    character(len=MAX_FILENAME_LEN) :: prefix   = 'FILE:'
+    integer                         :: iunit    = -1
+    integer(ip)                     :: mode     = WPSIM_MODE_CLOSED
+    logical                         :: is_open  = .false.
+    integer(ip)                     :: nrecords = 0_ip
+    type(wpsim_record), allocatable :: records(:)
   contains
-    procedure, public, pass(self)    :: create  => create_file
-    procedure, public, pass(self)    :: open    => open_file
-    procedure, public, pass(self)    :: close   => close_file
-    procedure, public, pass(self)    :: read    => read_records
-    procedure, public, pass(self)    :: print   => print_records
-    procedure, public, pass(self)    :: write   => write_records
-    procedure, private, pass(self)   :: release => release_link
+    procedure, public,  pass(self) :: create       => create_file
+    procedure, public,  pass(self) :: open         => open_file
+    procedure, public,  pass(self) :: close        => close_file
+    procedure, public,  pass(self) :: rewind       => rewind_file
+    procedure, public,  pass(self) :: read_next    => read_next_record
+    procedure, public,  pass(self) :: read         => read_records
+    procedure, public,  pass(self) :: num_records  => file_num_records
+    procedure, public,  pass(self) :: get_record   => file_get_record
+    procedure, public,  pass(self) :: find_records => file_find_records
+    procedure, public,  pass(self) :: print        => print_records
+    procedure, public,  pass(self) :: write        => write_records
+    procedure, public,  pass(self) :: is_opened    => file_is_opened
+    procedure, private, pass(self) :: release      => release_records
+    final                          :: finalize_file
   end type wpsim_file
 
 contains
 
-  subroutine create_file(self, file, dir, date, prefix)
+  subroutine build_file_path(self, file, dir, date, prefix, stat, errmsg)
+    class(wpsim_file), intent(inout)        :: self
+    character(len=*),  intent(in), optional :: file
+    character(len=*),  intent(in), optional :: dir
+    character(len=*),  intent(in), optional :: date
+    character(len=*),  intent(in), optional :: prefix
+    integer(ip),       intent(out), optional :: stat
+    character(len=*),  intent(out), optional :: errmsg
 
-    implicit none
-    class(wpsim_file), intent(inout)       :: self
-    character(len=*), intent(in), optional :: file
-    character(len=*), intent(in), optional :: dir
-    character(len=*), intent(in), optional :: date
-    character(len=*), intent(in), optional :: prefix
+    integer :: dir_len, date_len, pref_len, total_len
 
-    integer                                :: iostat
+    call wpsim_set_ok(stat, errmsg)
 
     if (present(file)) then
+      if (len_trim(file) == 0 .or. len_trim(file) > MAX_FILENAME_LEN) then
+        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
+          'Filename must be non-empty and within MAX_FILENAME_LEN.', stat, errmsg)
+        return
+      end if
       self%filename = trim(file)
+      self%dir      = ''
+      self%hdate    = ''
+      self%prefix   = ''
+      return
+    end if
+
+    if (.not. present(dir) .or. .not. present(date)) then
+      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
+        'Either file or both dir and date must be provided.', stat, errmsg)
+      return
+    end if
+
+    dir_len  = len_trim(dir)
+    date_len = len_trim(date)
+    if (dir_len == 0 .or. dir_len > MAX_FILENAME_LEN) then
+      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
+        'Directory path must be non-empty and within MAX_FILENAME_LEN.', stat, errmsg)
+      return
+    end if
+    if (date_len == 0 .or. date_len > 19) then
+      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
+        'Date string must be non-empty and at most 19 characters (YYYY-MM-DD_hh:mm:ss).', stat, errmsg)
+      return
+    end if
+
+    ! Strip trailing '/' characters except for root '/'
+    do while (dir_len > 1)
+      if (dir(dir_len:dir_len) /= '/') exit
+      dir_len = dir_len - 1
+    end do
+
+    self%dir   = dir(1:dir_len)
+    self%hdate = date(1:date_len)
+    if (present(prefix)) then
+      self%prefix = trim(prefix)
     else
-      if (.not. present(dir) .or. .not. present(date)) then
-        error stop "ERROR: either filename or both dir and date must be provided."
-      end if
-      self%dir   = trim(dir)
-      self%hdate = trim(date)
-      if (len_trim(self%hdate) > 19) then
-        error stop "ERROR: datetime format must be YYYY-MM-DD_hh:mm:ss"
-      end if
-      if (present(prefix)) then
-        self%prefix = trim(prefix)
-      else
-        self%prefix = 'FILE:'
-      end if
-      self%filename = trim(self%dir)//"/"//trim(self%prefix)//self%hdate
+      self%prefix = 'FILE:'
     end if
-    self%mode = 2
+    pref_len = len_trim(self%prefix)
 
-    open(newunit=self%iunit, file=self%filename, form='unformatted', action='write', iostat=iostat)
-    if (iostat /= 0) then
-      error stop "ERROR: can not open WPS intermediate format file!"
+    if (dir_len == 1 .and. self%dir(1:1) == '/') then
+      total_len = 1 + pref_len + date_len
+      if (total_len > MAX_FILENAME_LEN) then
+        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
+          'Constructed filename exceeds MAX_FILENAME_LEN.', stat, errmsg)
+        return
+      end if
+      self%filename = '/' // self%prefix(1:pref_len) // self%hdate(1:date_len)
+    else
+      total_len = dir_len + 1 + pref_len + date_len
+      if (total_len > MAX_FILENAME_LEN) then
+        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
+          'Constructed filename exceeds MAX_FILENAME_LEN.', stat, errmsg)
+        return
+      end if
+      self%filename = self%dir(1:dir_len) // '/' // self%prefix(1:pref_len) // self%hdate(1:date_len)
+    end if
+  end subroutine build_file_path
+
+  subroutine create_file(self, file, dir, date, prefix, stat, errmsg)
+    class(wpsim_file), intent(inout)         :: self
+    character(len=*),  intent(in),  optional :: file
+    character(len=*),  intent(in),  optional :: dir
+    character(len=*),  intent(in),  optional :: date
+    character(len=*),  intent(in),  optional :: prefix
+    integer(ip),       intent(out), optional :: stat
+    character(len=*),  intent(out), optional :: errmsg
+
+    integer            :: ios
+    integer(ip)        :: lstat
+    character(len=256) :: lerrmsg
+
+    call wpsim_set_ok(stat, errmsg)
+
+    if (self%is_open) then
+      call wpsim_handle_error(WPSIM_ERR_STATE, &
+        'wpsim_file is already open; call close() before create().', stat, errmsg)
+      return
     end if
 
+    call build_file_path(self, file=file, dir=dir, date=date, prefix=prefix, &
+                         stat=lstat, errmsg=lerrmsg)
+    if (lstat /= WPSIM_OK) then
+      call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
+      return
+    end if
+
+    call self%release()
+
+    open(newunit=self%iunit, file=trim(self%filename), access='stream', &
+         form='unformatted', action='write', status='replace', iostat=ios)
+    if (ios /= 0) then
+      self%iunit   = -1
+      self%is_open = .false.
+      self%mode    = WPSIM_MODE_CLOSED
+      call wpsim_handle_error(WPSIM_ERR_IO, &
+        'Cannot create WPS intermediate file: ' // trim(self%filename), stat, errmsg)
+      return
+    end if
+
+    self%is_open = .true.
+    self%mode    = WPSIM_MODE_WRITE
   end subroutine create_file
 
-  subroutine open_file(self, file, dir, date, prefix)
+  subroutine open_file(self, file, dir, date, prefix, stat, errmsg)
+    class(wpsim_file), intent(inout)         :: self
+    character(len=*),  intent(in),  optional :: file
+    character(len=*),  intent(in),  optional :: dir
+    character(len=*),  intent(in),  optional :: date
+    character(len=*),  intent(in),  optional :: prefix
+    integer(ip),       intent(out), optional :: stat
+    character(len=*),  intent(out), optional :: errmsg
 
-    implicit none
-    class(wpsim_file), intent(inout)       :: self
-    character(len=*), intent(in), optional :: file
-    character(len=*), intent(in), optional :: dir
-    character(len=*), intent(in), optional :: date
-    character(len=*), intent(in), optional :: prefix
+    integer            :: ios
+    integer(ip)        :: lstat
+    logical            :: exist
+    character(len=256) :: lerrmsg
 
-    integer                                :: iostat
-    logical                                :: exist
+    call wpsim_set_ok(stat, errmsg)
 
-    if (present(file)) then
-      self%filename = trim(file)
-    else
-      if (.not. present(dir) .or. .not. present(date)) then
-        error stop "ERROR: Either filename or both dir and date must be provided."
-      end if
-      self%dir   = trim(dir)
-      self%hdate = trim(date)
-      if (len_trim(self%hdate) > 19) then
-        error stop "ERROR: datetime format must be YYYY-MM-DD_hh:mm:ss"
-      end if
-      if (present(prefix)) then
-        self%prefix = trim(prefix)
-      else
-        self%prefix = 'FILE:'
-      end if
-      self%filename = trim(self%dir)//"/"//trim(self%prefix)//self%hdate
+    if (self%is_open) then
+      call wpsim_handle_error(WPSIM_ERR_STATE, &
+        'wpsim_file is already open; call close() before open().', stat, errmsg)
+      return
     end if
-    self%mode = 1
 
-    inquire(file=self%filename, exist=exist)
+    call build_file_path(self, file=file, dir=dir, date=date, prefix=prefix, &
+                         stat=lstat, errmsg=lerrmsg)
+    if (lstat /= WPSIM_OK) then
+      call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
+      return
+    end if
+
+    inquire(file=trim(self%filename), exist=exist)
     if (.not. exist) then
-      error stop "ERROR: File "//trim(self%filename)//' does not exist!'
+      call wpsim_handle_error(WPSIM_ERR_NOT_FOUND, &
+        'File does not exist: ' // trim(self%filename), stat, errmsg)
+      return
     end if
 
-    open(newunit=self%iunit, file=self%filename, form='unformatted', action='read', iostat=iostat)
-    if (iostat /= 0) then
-      error stop "ERROR: can not open WPS intermediate format file!"
+    call self%release()
+
+    open(newunit=self%iunit, file=trim(self%filename), access='stream', &
+         form='unformatted', action='read', status='old', iostat=ios)
+    if (ios /= 0) then
+      self%iunit   = -1
+      self%is_open = .false.
+      self%mode    = WPSIM_MODE_CLOSED
+      call wpsim_handle_error(WPSIM_ERR_IO, &
+        'Cannot open WPS intermediate file: ' // trim(self%filename), stat, errmsg)
+      return
     end if
 
+    self%is_open = .true.
+    self%mode    = WPSIM_MODE_READ
   end subroutine open_file
 
-  subroutine close_file(self)
+  subroutine close_file(self, stat, errmsg)
+    class(wpsim_file), intent(inout)         :: self
+    integer(ip),       intent(out), optional :: stat
+    character(len=*),  intent(out), optional :: errmsg
 
-    implicit none
-    class(wpsim_file), intent(inout) :: self
+    integer :: ios
 
-    integer                          :: iostat
+    call wpsim_set_ok(stat, errmsg)
+    call self%release()
 
-    if (self%mode == 1) call self%release()
-
-    close(unit=self%iunit, iostat=iostat)
-    if (iostat /= 0) then
-      error stop "ERROR: can not close WPS intermediate format file!"
+    if (.not. self%is_open) then
+      self%iunit = -1
+      self%mode  = WPSIM_MODE_CLOSED
+      return
     end if
 
+    close(unit=self%iunit, iostat=ios)
+    self%iunit   = -1
+    self%is_open = .false.
+    self%mode    = WPSIM_MODE_CLOSED
+
+    if (ios /= 0) then
+      call wpsim_handle_error(WPSIM_ERR_IO, &
+        'Failed to close WPS intermediate file: ' // trim(self%filename), stat, errmsg)
+    end if
   end subroutine close_file
 
-  subroutine read_records(self)
+  subroutine rewind_file(self, stat, errmsg)
+    class(wpsim_file), intent(inout)         :: self
+    integer(ip),       intent(out), optional :: stat
+    character(len=*),  intent(out), optional :: errmsg
 
-    implicit none
-    class(wpsim_file), intent(inout) :: self
+    integer :: ios
 
-    integer                          :: iostat
-    type(wpsim_record)               :: record
-    type(wpsim_record_link), pointer :: record_link_pointer
-
-    allocate(self%record_link)
-    self%record_link%next => null()
-    record_link_pointer => self%record_link
-    do while (.true.)
-      call record%read(self%iunit, iostat)
-      if (iostat /= 0) exit
-      record_link_pointer%record = record
-      allocate(record_link_pointer%next)
-      record_link_pointer => record_link_pointer%next
-      record_link_pointer%next => null()
-    end do
-
-  end subroutine read_records
-
-  subroutine print_records(self, n)
-
-    implicit none
-    class(wpsim_file), intent(in)    :: self
-    integer, intent(in), optional    :: n ! the number of fields to write, if not provided, write all fields
-
-    type(wpsim_record_link), pointer :: record_link_pointer
-    integer                          :: i
-    integer                          :: limit
-
-    if (present(n)) then
-      limit = n
-    else
-      limit = huge(0)
+    call wpsim_set_ok(stat, errmsg)
+    if (.not. self%is_open .or. self%mode /= WPSIM_MODE_READ) then
+      call wpsim_handle_error(WPSIM_ERR_STATE, &
+        'Cannot rewind: file is not open in read mode.', stat, errmsg)
+      return
     end if
 
-    i = 1
-    record_link_pointer => self%record_link
-    do while (.true.)
-      write(*, *) record_link_pointer%record
-      record_link_pointer => record_link_pointer%next
-      i = i + 1
-      if (.not. associated(record_link_pointer%next) .or. i > limit) exit
+    rewind(unit=self%iunit, iostat=ios)
+    if (ios /= 0) then
+      call wpsim_handle_error(WPSIM_ERR_IO, &
+        'Failed to rewind WPS intermediate file.', stat, errmsg)
+    end if
+  end subroutine rewind_file
+
+  subroutine read_next_record(self, record, eof, stat, errmsg, read_slab)
+    class(wpsim_file),  intent(inout)         :: self
+    type(wpsim_record), intent(out)           :: record
+    logical,            intent(out), optional :: eof
+    integer(ip),        intent(out), optional :: stat
+    character(len=*),   intent(out), optional :: errmsg
+    logical,            intent(in),  optional :: read_slab
+
+    call wpsim_set_ok(stat, errmsg)
+    if (present(eof)) eof = .false.
+
+    if (.not. self%is_open .or. self%mode /= WPSIM_MODE_READ) then
+      call wpsim_handle_error(WPSIM_ERR_STATE, &
+        'Cannot read_next: file is not open in read mode.', stat, errmsg)
+      return
+    end if
+
+    call record%read(self%iunit, eof=eof, stat=stat, errmsg=errmsg, read_slab=read_slab)
+  end subroutine read_next_record
+
+  subroutine read_records(self, stat, errmsg, read_slab)
+    class(wpsim_file), intent(inout)         :: self
+    integer(ip),       intent(out), optional :: stat
+    character(len=*),  intent(out), optional :: errmsg
+    logical,           intent(in),  optional :: read_slab
+
+    integer(ip), parameter          :: INITIAL_CAP = 32_ip
+    integer(ip)                     :: cap, count, lstat
+    logical                         :: is_eof
+    character(len=256)              :: lerrmsg
+    type(wpsim_record), allocatable :: buf(:), grown(:)
+
+    call wpsim_set_ok(stat, errmsg)
+
+    if (.not. self%is_open .or. self%mode /= WPSIM_MODE_READ) then
+      call wpsim_handle_error(WPSIM_ERR_STATE, &
+        'Cannot read: file is not open in read mode.', stat, errmsg)
+      return
+    end if
+
+    call self%release()
+    call self%rewind(stat=lstat, errmsg=lerrmsg)
+    if (lstat /= WPSIM_OK) then
+      call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
+      return
+    end if
+
+    cap   = INITIAL_CAP
+    count = 0_ip
+    allocate(buf(cap))
+
+    do
+      if (count == cap) then
+        allocate(grown(cap * 2_ip))
+        grown(1:count) = buf(1:count)
+        call move_alloc(grown, buf)
+        cap = cap * 2_ip
+      end if
+
+      call buf(count + 1_ip)%read(self%iunit, eof=is_eof, stat=lstat, &
+                                  errmsg=lerrmsg, read_slab=read_slab)
+      if (lstat /= WPSIM_OK) then
+        call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
+        return
+      end if
+      if (is_eof) exit
+      count = count + 1_ip
     end do
 
+    self%nrecords = count
+    if (count > 0_ip) then
+      call move_alloc(buf, self%records)
+    else
+      deallocate(buf)
+    end if
+  end subroutine read_records
+
+  pure function file_num_records(self) result(n)
+    class(wpsim_file), intent(in) :: self
+    integer(ip)                   :: n
+    n = self%nrecords
+  end function file_num_records
+
+  pure function file_is_opened(self) result(opened)
+    class(wpsim_file), intent(in) :: self
+    logical                       :: opened
+    opened = self%is_open
+  end function file_is_opened
+
+  subroutine file_get_record(self, idx, record, stat, errmsg)
+    class(wpsim_file),  intent(in)            :: self
+    integer(ip),        intent(in)            :: idx
+    type(wpsim_record), intent(out)           :: record
+    integer(ip),        intent(out), optional :: stat
+    character(len=*),   intent(out), optional :: errmsg
+
+    call wpsim_set_ok(stat, errmsg)
+    if (idx < 1_ip .or. idx > self%nrecords .or. .not. allocated(self%records)) then
+      call wpsim_handle_error(WPSIM_ERR_STATE, &
+        'Record index out of bounds (call read() first and check num_records()).', stat, errmsg)
+      return
+    end if
+
+    record = self%records(idx)
+  end subroutine file_get_record
+
+  subroutine file_find_records(self, field, indices, xlvl, tol, stat, errmsg)
+    class(wpsim_file),       intent(in)            :: self
+    character(len=*),        intent(in)            :: field
+    integer(ip), allocatable, intent(out)          :: indices(:)
+    real(wp),                intent(in),  optional :: xlvl
+    real(wp),                intent(in),  optional :: tol
+    integer(ip),             intent(out), optional :: stat
+    character(len=*),        intent(out), optional :: errmsg
+
+    real(wp)    :: level_tol
+    integer(ip) :: i, matches, k
+    logical     :: matched
+
+    call wpsim_set_ok(stat, errmsg)
+    level_tol = 1.0e-3_wp
+    if (present(tol)) level_tol = tol
+
+    if (self%nrecords == 0_ip .or. .not. allocated(self%records)) then
+      allocate(indices(0))
+      return
+    end if
+
+    matches = 0_ip
+    do i = 1_ip, self%nrecords
+      matched = (self%records(i)%get_name() == trim(field))
+      if (matched .and. present(xlvl)) then
+        matched = (abs(self%records(i)%get_xlvl() - xlvl) <= level_tol)
+      end if
+      if (matched) matches = matches + 1_ip
+    end do
+
+    allocate(indices(matches))
+    k = 0_ip
+    do i = 1_ip, self%nrecords
+      matched = (self%records(i)%get_name() == trim(field))
+      if (matched .and. present(xlvl)) then
+        matched = (abs(self%records(i)%get_xlvl() - xlvl) <= level_tol)
+      end if
+      if (matched) then
+        k = k + 1_ip
+        indices(k) = i
+      end if
+    end do
+  end subroutine file_find_records
+
+  subroutine print_records(self, n, unit, stat, errmsg)
+    class(wpsim_file), intent(in)            :: self
+    integer(ip),       intent(in),  optional :: n
+    integer,           intent(in),  optional :: unit
+    integer(ip),       intent(out), optional :: stat
+    character(len=*),  intent(out), optional :: errmsg
+
+    integer(ip)        :: i, limit, lstat
+    character(len=256) :: lerrmsg
+
+    call wpsim_set_ok(stat, errmsg)
+
+    if (self%nrecords == 0_ip .or. .not. allocated(self%records)) then
+      return
+    end if
+
+    if (present(n)) then
+      limit = min(max(n, 0_ip), self%nrecords)
+    else
+      limit = self%nrecords
+    end if
+
+    do i = 1_ip, limit
+      call self%records(i)%print(unit=unit, stat=lstat, errmsg=lerrmsg)
+      if (lstat /= WPSIM_OK) then
+        call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
+        return
+      end if
+    end do
   end subroutine print_records
 
-  subroutine write_records(self, proj, field)
-
-    implicit none
-    class(wpsim_file), intent(in)    :: self
-    type(wpsim_proj), intent(in)     :: proj
-    class(wpsim_field), intent(in)   :: field
+  subroutine write_records(self, proj, field, stat, errmsg)
+    class(wpsim_file),  intent(in)            :: self
+    type(wpsim_proj),   intent(in)            :: proj
+    class(wpsim_field), intent(in)            :: field
+    integer(ip),        intent(out), optional :: stat
+    character(len=*),   intent(out), optional :: errmsg
 
     type(wpsim_record)               :: record
     type(wpsim_field2d), allocatable :: field2d(:)
-    integer                          :: field_size
-    integer                          :: i
+    integer(ip)                      :: i, field_size, lstat
+    character(len=256)               :: lerrmsg
+
+    call wpsim_set_ok(stat, errmsg)
+
+    if (.not. self%is_open .or. self%mode /= WPSIM_MODE_WRITE) then
+      call wpsim_handle_error(WPSIM_ERR_STATE, &
+        'Cannot write: file is not open in write mode.', stat, errmsg)
+      return
+    end if
+
+    call proj%validate(stat=lstat, errmsg=lerrmsg)
+    if (lstat /= WPSIM_OK) then
+      call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
+      return
+    end if
 
     select type (field)
     type is (wpsim_field2d)
-      call record%init(proj, field)
-      call record%write(self%iunit)
+      call record%init(proj, field, stat=lstat, errmsg=lerrmsg)
+      if (lstat == WPSIM_OK) call record%write(self%iunit, stat=lstat, errmsg=lerrmsg)
+      if (lstat /= WPSIM_OK) then
+        call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
+        return
+      end if
     type is (wpsim_field3d)
       field2d = field%tofields()
-      field_size = size(field2d)
-      do i = 1, field_size
-        call record%init(proj, field2d(i))
-        call record%write(self%iunit)
+      field_size = int(size(field2d), ip)
+      do i = 1_ip, field_size
+        call record%init(proj, field2d(i), stat=lstat, errmsg=lerrmsg)
+        if (lstat == WPSIM_OK) call record%write(self%iunit, stat=lstat, errmsg=lerrmsg)
+        if (lstat /= WPSIM_OK) then
+          call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
+          return
+        end if
       end do
     type is (wpsim_field3d_soil)
       field2d = field%tofields()
-      field_size = size(field2d)
-      do i = 1, field_size
-        call record%init(proj, field2d(i))
-        call record%write(self%iunit)
+      field_size = int(size(field2d), ip)
+      do i = 1_ip, field_size
+        call record%init(proj, field2d(i), stat=lstat, errmsg=lerrmsg)
+        if (lstat == WPSIM_OK) call record%write(self%iunit, stat=lstat, errmsg=lerrmsg)
+        if (lstat /= WPSIM_OK) then
+          call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
+          return
+        end if
       end do
+    class default
+      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
+        'Unsupported wpsim_field concrete type in write().', stat, errmsg)
+      return
     end select
-
   end subroutine write_records
 
-  subroutine release_link(self)
-
-    implicit none
+  subroutine release_records(self)
     class(wpsim_file), intent(inout) :: self
 
-    type(wpsim_record_link), pointer :: record_link_pointer
+    if (allocated(self%records)) deallocate(self%records)
+    self%nrecords = 0_ip
+  end subroutine release_records
 
-    do while (.true.)
-      record_link_pointer => self%record_link%next
-      deallocate(self%record_link)
-      self%record_link => record_link_pointer
-      if (.not. associated(record_link_pointer)) exit
-    end do
+  subroutine finalize_file(self)
+    type(wpsim_file), intent(inout) :: self
+    integer                         :: ios
 
-  end subroutine release_link
+    if (allocated(self%records)) deallocate(self%records)
+    self%nrecords = 0_ip
+
+    if (self%is_open) then
+      close(unit=self%iunit, iostat=ios)
+      self%is_open = .false.
+      self%iunit   = -1
+      self%mode    = WPSIM_MODE_CLOSED
+    end if
+  end subroutine finalize_file
 
 end module wpsim_files

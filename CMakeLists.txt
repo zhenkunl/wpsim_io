@@ -25,4 +25,5 @@ add_subdirectory("utils")
 
 if(BUILD_TESTING)
   add_subdirectory("examples")
+  add_subdirectory("tests")
 endif()
