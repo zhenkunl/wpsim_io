@@ -261,21 +261,25 @@ contains
     layers = ['000010', '010040']
 
     ! Defaults fixes: SNOWH units='m', SST xlvl=200100
-    f_snowh = wpsim_field2d('SNOWH', '2026-11-03_18', s2)
+    call f_snowh%init('SNOWH', '2026-11-03_18', s2, stat=stat, errmsg=errmsg)
+    call assert_true(stat == WPSIM_OK, 'init SNOWH: ' // trim(errmsg))
     call assert_true(f_snowh%get_units() == 'm', 'SNOWH default units == m')
     call assert_true(f_snowh%get_hdate() == '2026-11-03_18:00:00', '13-char hdate auto-padded')
 
-    f_sst = wpsim_field2d('SST', '2026-11-03_18:30', s2)
+    call f_sst%init('SST', '2026-11-03_18:30', s2, stat=stat, errmsg=errmsg)
+    call assert_true(stat == WPSIM_OK, 'init SST: ' // trim(errmsg))
     call assert_close(f_sst%get_xlvl(), 200100.0_wp, 1.0e-3_wp, 'SST default xlvl == 200100')
     call assert_true(f_sst%get_hdate() == '2026-11-03_18:30:00', '16-char hdate auto-padded')
 
     ! Partial optional overrides
-    f_sst_ovr = wpsim_field2d('SST', '2026-11-03_18', s2, xlvl=201300.0_wp)
+    call f_sst_ovr%init('SST', '2026-11-03_18', s2, xlvl=201300.0_wp, stat=stat, errmsg=errmsg)
+    call assert_true(stat == WPSIM_OK, 'init SST override: ' // trim(errmsg))
     call assert_close(f_sst_ovr%get_xlvl(), 201300.0_wp, 1.0e-3_wp, 'partial xlvl override')
     call assert_true(f_sst_ovr%get_units() == 'K', 'partial override preserves units')
     call assert_true(f_sst_ovr%get_desc() == 'Sea surface temperature', 'partial override preserves desc')
 
-    f_tt_ovr = wpsim_field2d('TT', '2026-11-03_18', s2, units='degC', xfcst=6.0_wp)
+    call f_tt_ovr%init('TT', '2026-11-03_18', s2, units='degC', xfcst=6.0_wp, stat=stat, errmsg=errmsg)
+    call assert_true(stat == WPSIM_OK, 'init TT override: ' // trim(errmsg))
     call assert_true(f_tt_ovr%get_units() == 'degC', 'partial units override')
     call assert_close(f_tt_ovr%get_xlvl(), 200100.0_wp, 1.0e-3_wp, 'partial units preserves xlvl')
     call assert_close(f_tt_ovr%get_xfcst(), 6.0_wp, 1.0e-5_wp, 'xfcst stored')
@@ -290,10 +294,13 @@ contains
     call assert_true(stat == WPSIM_ERR_INVALID_ARG, 'unknown 2d without xlvl fails with INVALID_ARG')
 
     ! Write via dir='./' (trailing slash normalization) + 3D + soil roundtrip
-    proj = wpsim_proj(iproj=IPROJ_LATLON, startlat=90.0_wp, startlon=0.0_wp, &
-                      deltalat=-1.0_wp, deltalon=1.0_wp)
-    f3d   = wpsim_field3d('TT', '2026-11-03_18', s3, levels, xfcst=12.0_wp)
-    fsoil = wpsim_field3d_soil('ST', '2026-11-03_18', ss, layers, xfcst=12.0_wp)
+    call proj%init(iproj=IPROJ_LATLON, startlat=90.0_wp, startlon=0.0_wp, &
+                   deltalat=-1.0_wp, deltalon=1.0_wp, stat=stat, errmsg=errmsg)
+    call assert_true(stat == WPSIM_OK, 'init proj: ' // trim(errmsg))
+    call f3d%init('TT', '2026-11-03_18', s3, levels, xfcst=12.0_wp, stat=stat, errmsg=errmsg)
+    call assert_true(stat == WPSIM_OK, 'init f3d: ' // trim(errmsg))
+    call fsoil%init('ST', '2026-11-03_18', ss, layers, xfcst=12.0_wp, stat=stat, errmsg=errmsg)
+    call assert_true(stat == WPSIM_OK, 'init fsoil: ' // trim(errmsg))
 
     call fw%open(dir='./', date='2026-11-03_18', prefix='TESTFILE:', mode='W', stat=stat, errmsg=errmsg)
     call assert_true(stat == WPSIM_OK, 'open(mode=W) with dir=./: ' // trim(errmsg))
@@ -386,8 +393,8 @@ contains
     call assert_true(stat == WPSIM_OK .and. eof, 'read_next on empty file sets eof')
 
     ! Wrong-mode operations & out-of-bounds get_record
-    proj = wpsim_proj(iproj=IPROJ_LATLON, startlat=0.0_wp, startlon=0.0_wp, deltalat=1.0_wp, deltalon=1.0_wp)
-    f2d  = wpsim_field2d('TT', '2026-11-03_18', s2)
+    call proj%init(iproj=IPROJ_LATLON, startlat=0.0_wp, startlon=0.0_wp, deltalat=1.0_wp, deltalon=1.0_wp, stat=stat)
+    call f2d%init('TT', '2026-11-03_18', s2, stat=stat)
     call f%write(proj, f2d, stat=stat)
     call assert_true(stat == WPSIM_ERR_STATE, 'write on read-mode file returns ERR_STATE')
     call f%get_record(1_ip, rec, stat=stat)

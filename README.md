@@ -160,15 +160,15 @@ program write_2d_field
     date = "2026-11-03_18"
     data = 280.0
 
-    proj = wpsim_proj( &
-        iproj=0, &
-        startlat=90.0, &
-        startlon=0.0, &
-        deltalat=-1.0, &
-        deltalon=1.0 &
+    call proj%init( &
+        iproj=IPROJ_LATLON, &
+        startlat=90.0_wp, &
+        startlon=0.0_wp, &
+        deltalat=-1.0_wp, &
+        deltalon=1.0_wp &
     )
 
-    field = wpsim_field2d("TT", date, data)
+    call field%init("TT", date, data)
 
     call im_file%open(dir="./", date=date, mode="w")
     call im_file%write(proj, field)
@@ -187,12 +187,12 @@ The library accepts three-dimensional arrays through `wpsim_field3d`. Each verti
 real :: data3d(nx, ny, 4)
 real :: levels(4)
 
-levels = [1000.0, 925.0, 850.0, 700.0]
-field3d = wpsim_field3d("TT", date, data3d, levels)
+levels = [1000.0_wp, 925.0_wp, 850.0_wp, 700.0_wp]
+call field3d%init("TT", date, data3d, levels)
 call im_file%write(proj, field3d)
 ```
 
-If `levels` is omitted, the constructor assigns level values 1 through `nz`. For pressure-level input, provide the actual pressure values and the corresponding data slices. The field name, units, level metadata, and vertical coordinate convention must agree with the source dataset and the WPS/WRF expectations.
+If `levels` is omitted, `init()` assigns level values 1 through `nz`. For pressure-level input, provide the actual pressure values and the corresponding data slices. The field name, units, level metadata, and vertical coordinate convention must agree with the source dataset and the WPS/WRF expectations.
 
 ### Write soil-layer fields
 
@@ -200,10 +200,10 @@ Use `wpsim_field3d_soil` for fields whose third dimension represents soil layers
 
 ```fortran
 character(len=6) :: layers(4)
-real             :: soil_data(nx, ny, 4)
+real(wp)         :: soil_data(nx, ny, 4)
 
 layers = ["000010", "010040", "040100", "100200"]
-field_soil = wpsim_field3d_soil("ST", date, soil_data, layers)
+call field_soil%init("ST", date, soil_data, layers)
 call im_file%write(proj, field_soil)
 ```
 
@@ -278,7 +278,7 @@ The fields listed here are the WRF Users Guide's minimum meteorological input se
 The WRF Users' Guide names the 3-D geopotential-height field `GHT`. This naming convention has also been incorrectly adopted by many other libraries that process WPS intermediate files. However, the correct variable name is `HGT`, as specified by the metgrid name for Height in the WPS GFS variable table ([Vtable.GFS](https://github.com/wrf-model/WPS/blob/master/ungrib/Variable_Tables/Vtable.GFS)). Therefore, when writing a geopotential height field, `HGT` should be passed as the field name. For example:
 
 ```fortran
-field3d = wpsim_field3d( &
+call field3d%init( &
     "HGT", date, height_data, pressure_levels &
 )
 call im_file%write(proj, field3d)
@@ -287,7 +287,7 @@ call im_file%write(proj, field3d)
 For field names not covered by the library's built-in metadata defaults, pass `units` and `desc` arguments explicitly to provide the required metadata. For example, to write a surface field named `GEOPT`, use:
 
 ```fortran
-field3d = wpsim_field3d( &
+call field3d%init( &
     "GEOPT", date, geopt_data, pressure_levels, &
     units="m2 s-2", &
     desc="Geopotential" &
@@ -295,11 +295,11 @@ field3d = wpsim_field3d( &
 call im_file%write(proj, field3d)
 ```
 
-Similarly, Surface and near-surface fields or soil fields should be created with explicit metadata as supported by the relevant field constructor. Always check the actual intermediate record names and metadata against the WRF Users Guide and the `METGRID.TBL` used by your WPS installation.
+Similarly, Surface and near-surface fields or soil fields should be initialized with explicit metadata as supported by `init()`. Always check the actual intermediate record names and metadata against the WRF Users Guide and the `METGRID.TBL` used by your WPS installation.
 
 ## Map projections
 
-The projection type is constructed with `wpsim_proj`. The `iproj` values currently supported by the library are:
+The projection type is initialized with `proj%init(...)`. The `iproj` values currently supported by the library are:
 
 | `iproj` | Projection          | Main projection parameters                                                        |
 | --------: | ------------------- | --------------------------------------------------------------------------------- |
@@ -315,18 +315,18 @@ Optional projection arguments include `earth_rad`, `is_wind_grid_rel`, and `star
 
 The public umbrella module is `wpsim_io`.
 
-| Type                   | Purpose                               | Main procedures / constructors                                              |
+| Type                   | Purpose                               | Main procedures                                                             |
 | ---------------------- | ------------------------------------- | --------------------------------------------------------------------------- |
 | `wpsim_file`         | File lifecycle and record I/O         | `open()`, `read_next()`, `read()`, `num_records()`, `get_record()`, `find_records()`, `write()`, `print()`, `close()` |
 | `wpsim_record`       | A single intermediate-file record     | `init()`, `read()`, `write()`, `print()`, `get_proj()`, `get_field()`, `get_name()`, `get_xlvl()`, `get_slab()`, `slab_view()` |
-| `wpsim_proj`         | Grid projection metadata              | `wpsim_proj(...)`, `init()`, `validate()`                                 |
-| `wpsim_field2d`      | A two-dimensional field               | `wpsim_field2d(...)`, `init()`, `get_slab()`, `slab_view()`               |
-| `wpsim_field3d`      | A field with multiple vertical levels | `wpsim_field3d(...)`, `init()`, `get_nz()`                                |
-| `wpsim_field3d_soil` | A field with multiple soil layers     | `wpsim_field3d_soil(...)`, `init()`, `get_nz()`                           |
+| `wpsim_proj`         | Grid projection metadata              | `init()`, `validate()`                                                    |
+| `wpsim_field2d`      | A two-dimensional field               | `init()`, `get_slab()`, `slab_view()`                                     |
+| `wpsim_field3d`      | A field with multiple vertical levels | `init()`, `get_nz()`                                                      |
+| `wpsim_field3d_soil` | A field with multiple soil layers     | `init()`, `get_nz()`                                                      |
 
 A file can be opened by supplying either a complete `file` path or a `dir`, `date`, and optional `prefix` (default `FILE:`), with optional `mode` (`"r"`/`"read"` default, `"w"`/`"write"` to create/overwrite, or `"a"`/`"append"` to append records).
 
-The field constructors accept optional metadata such as `units`, `map_source`, and `desc`. When omitted, the library supplies defaults for the field names currently recognized by the constructors. Supply all relevant metadata explicitly when working with other field definitions.
+The field `init()` procedures accept optional metadata such as `units`, `map_source`, `desc`, and `xfcst`. When omitted, the library supplies defaults for the field names recognized by `init()`. Supply all relevant metadata explicitly when working with other field definitions.
 
 ## Examples and tests
 

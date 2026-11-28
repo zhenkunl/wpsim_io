@@ -34,10 +34,6 @@ module wpsim_projection
     procedure, public, pass(self) :: validate => validate_proj
   end type wpsim_proj
 
-  interface wpsim_proj
-    module procedure constructor
-  end interface wpsim_proj
-
 contains
 
   subroutine init_proj(self, iproj, startlat, startlon, nlats, deltalat, deltalon, &
@@ -186,32 +182,5 @@ contains
       return
     end select
   end subroutine validate_proj
-
-  function constructor(iproj, startlat, startlon, nlats, deltalat, deltalon, &
-                       dx, dy, xlonc, truelat1, truelat2, earth_rad,         &
-                       is_wind_grid_rel, startloc) result(proj)
-    integer(ip),      intent(in)           :: iproj
-    real(wp),         intent(in)           :: startlat
-    real(wp),         intent(in)           :: startlon
-    real(wp),         intent(in), optional :: nlats
-    real(wp),         intent(in), optional :: deltalat
-    real(wp),         intent(in), optional :: deltalon
-    real(wp),         intent(in), optional :: dx
-    real(wp),         intent(in), optional :: dy
-    real(wp),         intent(in), optional :: xlonc
-    real(wp),         intent(in), optional :: truelat1
-    real(wp),         intent(in), optional :: truelat2
-    real(wp),         intent(in), optional :: earth_rad
-    logical,          intent(in), optional :: is_wind_grid_rel
-    character(len=*), intent(in), optional :: startloc
-
-    type(wpsim_proj)                       :: proj
-
-    call proj%init(iproj=iproj, startlat=startlat, startlon=startlon,           &
-                   nlats=nlats, deltalat=deltalat, deltalon=deltalon,           &
-                   dx=dx, dy=dy, xlonc=xlonc, truelat1=truelat1,                &
-                   truelat2=truelat2, earth_rad=earth_rad,                      &
-                   is_wind_grid_rel=is_wind_grid_rel, startloc=startloc)
-  end function constructor
 
 end module wpsim_projection

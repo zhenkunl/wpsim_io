@@ -113,18 +113,6 @@ module wpsim_fields
     procedure, public, pass(self) :: slab_view      => record_slab_view
   end type wpsim_record
 
-  interface wpsim_field2d
-    module procedure wpsim_field2d_constructor
-  end interface wpsim_field2d
-
-  interface wpsim_field3d
-    module procedure wpsim_field3d_constructor
-  end interface wpsim_field3d
-
-  interface wpsim_field3d_soil
-    module procedure wpsim_field3d_soil_constructor
-  end interface wpsim_field3d_soil
-
 contains
 
   !---------------------------------------------------------------------
@@ -398,22 +386,6 @@ contains
     if (present(desc))  self%desc  = desc
   end subroutine init_field2d
 
-  function wpsim_field2d_constructor(field, hdate, slab, xlvl, units, map_source, desc, xfcst) result(self)
-    character(len=*), intent(in)           :: field
-    character(len=*), intent(in)           :: hdate
-    real(wp),         intent(in)           :: slab(:, :)
-    real(wp),         intent(in), optional :: xlvl
-    character(len=*), intent(in), optional :: units
-    character(len=*), intent(in), optional :: map_source
-    character(len=*), intent(in), optional :: desc
-    real(wp),         intent(in), optional :: xfcst
-
-    type(wpsim_field2d) :: self
-
-    call self%init(field=field, hdate=hdate, slab=slab, xlvl=xlvl, units=units, &
-                   map_source=map_source, desc=desc, xfcst=xfcst)
-  end function wpsim_field2d_constructor
-
   subroutine init_field3d(self, field, hdate, slab, levels, units, map_source, desc, xfcst, stat, errmsg)
     class(wpsim_field3d), intent(out)          :: self
     character(len=*),     intent(in)           :: field
@@ -508,22 +480,6 @@ contains
     if (present(units)) self%units = units
     if (present(desc))  self%desc  = desc
   end subroutine init_field3d
-
-  function wpsim_field3d_constructor(field, hdate, slab, levels, units, map_source, desc, xfcst) result(self)
-    character(len=*), intent(in)           :: field
-    character(len=*), intent(in)           :: hdate
-    real(wp),         intent(in)           :: slab(:, :, :)
-    real(wp),         intent(in), optional :: levels(:)
-    character(len=*), intent(in), optional :: units
-    character(len=*), intent(in), optional :: map_source
-    character(len=*), intent(in), optional :: desc
-    real(wp),         intent(in), optional :: xfcst
-
-    type(wpsim_field3d) :: self
-
-    call self%init(field=field, hdate=hdate, slab=slab, levels=levels, units=units, &
-                   map_source=map_source, desc=desc, xfcst=xfcst)
-  end function wpsim_field3d_constructor
 
   subroutine init_field3d_soil(self, field, hdate, slab, layers, units, map_source, desc, xfcst, stat, errmsg)
     class(wpsim_field3d_soil), intent(out)          :: self
@@ -625,22 +581,6 @@ contains
     if (present(units)) self%units = units
     if (present(desc))  self%desc  = desc
   end subroutine init_field3d_soil
-
-  function wpsim_field3d_soil_constructor(field, hdate, slab, layers, units, map_source, desc, xfcst) result(self)
-    character(len=*), intent(in)           :: field
-    character(len=*), intent(in)           :: hdate
-    real(wp),         intent(in)           :: slab(:, :, :)
-    character(len=*), intent(in)           :: layers(:)
-    character(len=*), intent(in), optional :: units
-    character(len=*), intent(in), optional :: map_source
-    character(len=*), intent(in), optional :: desc
-    real(wp),         intent(in), optional :: xfcst
-
-    type(wpsim_field3d_soil) :: self
-
-    call self%init(field=field, hdate=hdate, slab=slab, layers=layers, units=units, &
-                   map_source=map_source, desc=desc, xfcst=xfcst)
-  end function wpsim_field3d_soil_constructor
 
   !---------------------------------------------------------------------
   ! Read-only getters on wpsim_field / wpsim_field2d / wpsim_field3d
