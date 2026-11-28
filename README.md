@@ -25,7 +25,7 @@ The library can be used to prepare meteorological input files for the WRF Prepro
 - Supports both streaming record-by-record reading (`read_next`) and in-memory indexed access (`read`, `num_records`, `get_record`, `find_records`).
 - Supports non-aborting error handling via optional `stat` and `errmsg` arguments.
 - Provides CMake build, install, and package-export support.
-- Includes the `wpsim_dump` command-line utility for inspecting WPS Intermediate files.
+- Includes the `wpsim_dump` and `wpsim_interp` command-line utilities for inspecting and temporally interpolating WPS Intermediate files.
 
 ## Requirements
 
@@ -341,6 +341,7 @@ The `examples/` directory contains:
 The `utils/` directory contains:
 
 - `wpsim_dump.F90`: command-line utility for printing field-record summaries from an intermediate file.
+- `wpsim_interp.F90`: command-line utility for linearly interpolating between two intermediate files to one or more intermediate timestamps.
 
 Build and run the examples with CTest:
 
@@ -373,7 +374,9 @@ wpsim_io/
 │   └── wpsim_io.F90
 ├── tests/       # Automated unit tests
 └── utils/       # Command-line utilities
-    └── wpsim_dump.F90
+    ├── wpsim_dump.F90
+    ├── wpsim_interp.F90
+    └── generate_geo_em.py
 ```
 
 ## Format and compatibility notes

@@ -1,9 +1,13 @@
-
 #!/usr/bin/env python3
+import argparse
 import numpy as np
 from netCDF4 import Dataset
 
-OUTPUT = "geo_em.d01.nc"
+parser = argparse.ArgumentParser(description="Generate a synthetic geo_em.d01.nc for wpsim_io/metgrid testing.")
+parser.add_argument("-o", "--output", default="geo_em.d01.nc", help="Output NetCDF path (default: geo_em.d01.nc)")
+args = parser.parse_args()
+
+OUTPUT = args.output
 
 # ---------------------------------------------------------
 # Grid configuration
@@ -69,12 +73,15 @@ for j in range(ny):
         category = int(lu_index[j, i]) - 1
         landusef[category, j, i] = 1.0
 
-# Soil categories
+# Soil categories (fractional 0..1 per category, matching LANDUSEF & WPS geo_em convention)
+# Category 6 (index 5) = Loam for land; Category 14 (index 13, ISOILWATER) = Water
 num_soil_cat = 16
-soilctop = np.ones((num_soil_cat, ny, nx), dtype=np.float32)
-soilcbot = np.ones((num_soil_cat, ny, nx), dtype=np.float32)
-soilctop[:, landmask == 0] = 14.0
-soilcbot[:, landmask == 0] = 14.0
+soilctop = np.zeros((num_soil_cat, ny, nx), dtype=np.float32)
+soilcbot = np.zeros((num_soil_cat, ny, nx), dtype=np.float32)
+soilctop[5, landmask == 1] = 1.0
+soilcbot[5, landmask == 1] = 1.0
+soilctop[13, landmask == 0] = 1.0
+soilcbot[13, landmask == 0] = 1.0
 
 # Monthly fields
 month = 12
