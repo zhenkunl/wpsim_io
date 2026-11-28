@@ -11,6 +11,7 @@
 - `src/wpsim_fields.F90`: `wpsim_field`, `wpsim_field2d`, `wpsim_field3d`, `wpsim_field3d_soil`, `wpsim_record`, read-only getters (`get_slab`, `slab_view`, etc.), `print()`, and zero-copy write helpers.
 - `src/wpsim_files.F90`: `wpsim_file` lifecycle (`open`, `close`, `final`), streaming (`read_next`, `rewind`, `tell`, `read_at`), indexed container (`read`, `num_records`, `get_record`, `find_records`), `write()`, and `print()`.
 - `src/wpsim_dataset.F90`: `wpsim_dataset` and `wpsim_index_entry` for multi-file lazy single-FD streaming, byte-offset indexing, `hdate`-routed writing, and 3-D/4-D array assembly (`read_field2d_series`, `read_field3d`, `read_field4d`).
+- `src/wpsim_interp.F90`: `wpsim_interpolate` for temporal linear interpolation between two intermediate files to single or batch intermediate timestamps.
 - `src/wpsim_io.F90`: Public umbrella module re-exporting public types and constants.
 
 ## 2. Binary Protocol & Domain Invariants (WPS v5)

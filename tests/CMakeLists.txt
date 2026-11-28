@@ -20,6 +20,17 @@ add_test(
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 
+# Temporal interpolation test suite
+add_executable(test_wpsim_interp test_wpsim_interp.F90)
+wpsim_configure_target_options(test_wpsim_interp)
+target_link_libraries(test_wpsim_interp PRIVATE wpsim_io::wpsim_io)
+
+add_test(
+  NAME test_wpsim_interp
+  COMMAND test_wpsim_interp
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+)
+
 # Verify downstream caller compiled with 64-bit default real still works cleanly
 add_executable(test_real8_caller test_real8_caller.F90)
 target_link_libraries(test_real8_caller PRIVATE wpsim_io::wpsim_io)

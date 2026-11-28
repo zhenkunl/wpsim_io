@@ -19,6 +19,7 @@ module wpsim_io
                               wpsim_field3d_soil, wpsim_record
   use wpsim_files,       only: wpsim_file
   use wpsim_dataset_mod, only: wpsim_dataset, wpsim_index_entry
+  use wpsim_interp_mod,  only: wpsim_interpolate
   implicit none
 
   public :: ip, i64, wp
@@ -34,4 +35,5 @@ module wpsim_io
             wpsim_record
   public :: wpsim_file
   public :: wpsim_dataset, wpsim_index_entry
+  public :: wpsim_interpolate
 end module wpsim_io
