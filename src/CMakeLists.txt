@@ -10,6 +10,7 @@ set(
   "${dir}/wpsim_dataset.F90"
   "${dir}/wpsim_interp.F90"
   "${dir}/wpsim_io.F90"
+  "${dir}/wpsim_c_api.F90"
 )
 
 set(
@@ -62,4 +63,9 @@ install(
   FILES_MATCHING
   PATTERN "*.mod"
   PATTERN "*.smod"
+)
+
+install(
+  FILES "${CMAKE_SOURCE_DIR}/include/wpsim_io.h"
+  DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
 )

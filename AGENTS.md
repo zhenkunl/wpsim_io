@@ -14,6 +14,8 @@
 - `src/wpsim_dataset.F90`: `wpsim_dataset` and `wpsim_index_entry` for multi-file lazy single-FD streaming, byte-offset indexing, `hdate`-routed writing, and 3-D/4-D array assembly (`read_field2d_series`, `read_field3d`, `read_field4d`).
 - `src/wpsim_interp.F90`: `wpsim_interpolate` for temporal linear interpolation between two intermediate files to single or batch intermediate timestamps.
 - `src/wpsim_io.F90`: Public umbrella module re-exporting public types and constants.
+- `src/wpsim_c_api.F90` & `include/wpsim_io.h`: `iso_c_binding` C ABI wrapper over `wpsim_io` (opaque handles, fixed-width `c_int32_t`/`c_float` structs, abort-free status codes).
+- `python/wpsim_io/`: Python `ctypes` bindings (`WpsimFile`, `WpsimDataset`, `Projection`, `Record`, `interpolate`) with zero-transpose NumPy `(nt, nz, ny, nx)` layout.
 
 ## 2. Binary Protocol & Domain Invariants (WPS v5)
 

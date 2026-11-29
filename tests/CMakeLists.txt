@@ -47,3 +47,16 @@ add_test(
   COMMAND test_real8_caller "${CMAKE_SOURCE_DIR}/data/FILE:2013-08-11_00"
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
+
+# Python ctypes API test suite
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND AND BUILD_SHARED_LIBS)
+  add_test(
+    NAME test_python_api
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/python/tests/test_python_api.py"
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+  )
+  set_tests_properties(test_python_api PROPERTIES
+    ENVIRONMENT "WPSIM_IO_LIB=$<TARGET_FILE:wpsim_io>;PYTHONPATH=${CMAKE_SOURCE_DIR}/python;WPSIM_SAMPLE_FILE=${CMAKE_SOURCE_DIR}/data/FILE:2013-08-11_00"
+  )
+endif()
