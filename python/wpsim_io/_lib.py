@@ -110,6 +110,12 @@ def _find_library() -> str:
         if cand.is_file():
             return str(cand)
 
+    # Fallback: versioned library filename inside the installed wheel directory
+    for pattern in ("libwpsim_io*.dylib", "libwpsim_io*.so*", "*wpsim_io*.dll"):
+        matches = sorted(pkg_dir.glob(pattern))
+        if matches:
+            return str(matches[0])
+
     return _lib_names()[0]
 
 

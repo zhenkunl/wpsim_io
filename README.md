@@ -84,12 +84,13 @@ See [examples/](examples/) and [tests/](tests/) for multi-file `wpsim_dataset` a
 
 ## Python Usage
 
-`python/wpsim_io/` uses `ctypes` against `libwpsim_io` (no separate C/C++ build required). When NumPy is installed, arrays use C-contiguous `float32` meteorological axis order `(ny, nx)`, `(nz, ny, nx)`, `(nt, ny, nx)`, and `(nt, nz, ny, nx)`.
+Install directly from the repository root via `scikit-build-core` (automatically compiles and bundles `libwpsim_io` into the Python package; no environment variables needed):
 
 ```bash
-export WPSIM_IO_LIB=/path/to/libwpsim_io.dylib  # or .so on Linux
-export PYTHONPATH=/path/to/wpsim_io/python
+pip install ".[numpy]"    # or: pip install .  (without NumPy)
 ```
+
+When NumPy is installed, arrays use C-contiguous `float32` meteorological axis order `(ny, nx)`, `(nz, ny, nx)`, `(nt, ny, nx)`, and `(nt, nz, ny, nx)`.
 
 ```python
 import wpsim_io as wps

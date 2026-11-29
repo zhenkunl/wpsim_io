@@ -47,25 +47,36 @@ target_include_directories(
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 
-# Export targets for other projects
-install(
-  TARGETS
-  "${PROJECT_NAME}"
-  EXPORT
-  "${PROJECT_NAME}-targets"
-  LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-  ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-)
+# Export / install targets
+if(SKBUILD)
+  if(APPLE)
+    set_target_properties("${PROJECT_NAME}" PROPERTIES INSTALL_NAME_DIR "@loader_path")
+  endif()
+  install(
+    TARGETS "${PROJECT_NAME}"
+    LIBRARY DESTINATION wpsim_io
+    RUNTIME DESTINATION wpsim_io
+  )
+else()
+  install(
+    TARGETS
+    "${PROJECT_NAME}"
+    EXPORT
+    "${PROJECT_NAME}-targets"
+    LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+    ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+  )
 
-install(
-  DIRECTORY "${MODULE_OUTPUT_DIR}/"
-  DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
-  FILES_MATCHING
-  PATTERN "*.mod"
-  PATTERN "*.smod"
-)
+  install(
+    DIRECTORY "${MODULE_OUTPUT_DIR}/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+    FILES_MATCHING
+    PATTERN "*.mod"
+    PATTERN "*.smod"
+  )
 
-install(
-  FILES "${CMAKE_SOURCE_DIR}/include/wpsim_io.h"
-  DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
-)
+  install(
+    FILES "${CMAKE_SOURCE_DIR}/include/wpsim_io.h"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+  )
+endif()

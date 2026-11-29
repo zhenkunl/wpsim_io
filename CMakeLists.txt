@@ -12,7 +12,9 @@ endif()
 include(GNUInstallDirs)
 include(CTest)
 include(cmake/compilers.cmake)
-include(cmake/install.cmake)
+if(NOT SKBUILD)
+  include(cmake/install.cmake)
+endif()
 
 # --------------------------------------------------
 # Build options
@@ -21,9 +23,12 @@ option(BUILD_SHARED_LIBS "Whether shared libraries should be built" TRUE)
 
 # Collect source of the project
 add_subdirectory("src")
-add_subdirectory("utils")
 
-if(BUILD_TESTING)
-  add_subdirectory("examples")
-  add_subdirectory("tests")
+if(NOT SKBUILD)
+  add_subdirectory("utils")
+
+  if(BUILD_TESTING)
+    add_subdirectory("examples")
+    add_subdirectory("tests")
+  endif()
 endif()
