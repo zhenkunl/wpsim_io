@@ -19,8 +19,10 @@ module wpsim_interp_mod
                               WPSIM_ERR_INVALID_ARG, WPSIM_ERR_NOT_FOUND,       &
                               wpsim_set_ok, wpsim_handle_error
   use wpsim_projection, only: wpsim_proj
-  use wpsim_fields,     only: wpsim_field2d, wpsim_record, wpsim_normalize_hdate
+  use wpsim_fields,     only: wpsim_field2d, wpsim_record
   use wpsim_files,      only: wpsim_file
+  use wpsim_utils,      only: wpsim_validate_date_len, wpsim_join_wps_path,     &
+                              wpsim_parse_hdate_seconds
   implicit none
   private
 
@@ -45,208 +47,6 @@ module wpsim_interp_mod
   public :: wpsim_interpolate
 
 contains
-
-  !---------------------------------------------------------------------
-  ! Gregorian calendar parsing & epoch-seconds arithmetic
-  !---------------------------------------------------------------------
-
-  pure logical function is_leap_year(y)
-    integer(i64), intent(in) :: y
-    is_leap_year = (mod(y, 4_i64) == 0_i64 .and. mod(y, 100_i64) /= 0_i64) .or. &
-                   (mod(y, 400_i64) == 0_i64)
-  end function is_leap_year
-
-  pure integer(i64) function days_in_month(y, m)
-    integer(i64), intent(in) :: y, m
-    select case (m)
-    case (1_i64, 3_i64, 5_i64, 7_i64, 8_i64, 10_i64, 12_i64)
-      days_in_month = 31_i64
-    case (4_i64, 6_i64, 9_i64, 11_i64)
-      days_in_month = 30_i64
-    case (2_i64)
-      if (is_leap_year(y)) then
-        days_in_month = 29_i64
-      else
-        days_in_month = 28_i64
-      end if
-    case default
-      days_in_month = 0_i64
-    end select
-  end function days_in_month
-
-  pure integer(i64) function days_from_civil(y, m, d)
-    ! Howard Hinnant's Gregorian civil-date-to-days algorithm (1970-01-01 -> 0)
-    integer(i64), intent(in) :: y, m, d
-    integer(i64) :: yy, era, yoe, mm, doy, doe
-
-    yy = y
-    if (m <= 2_i64) yy = yy - 1_i64
-    if (yy >= 0_i64) then
-      era = yy / 400_i64
-    else
-      era = (yy - 399_i64) / 400_i64
-    end if
-    yoe = yy - era * 400_i64
-    if (m > 2_i64) then
-      mm = m - 3_i64
-    else
-      mm = m + 9_i64
-    end if
-    doy = (153_i64 * mm + 2_i64) / 5_i64 + d - 1_i64
-    doe = yoe * 365_i64 + yoe / 4_i64 - yoe / 100_i64 + doy
-    days_from_civil = era * 146097_i64 + doe - 719468_i64
-  end function days_from_civil
-
-  pure logical function all_digits(s)
-    character(len=*), intent(in) :: s
-    integer :: i
-    all_digits = (len(s) > 0)
-    do i = 1, len(s)
-      if (s(i:i) < '0' .or. s(i:i) > '9') then
-        all_digits = .false.
-        return
-      end if
-    end do
-  end function all_digits
-
-  subroutine parse_hdate_to_seconds(date_str, norm_date, epoch_sec, stat, errmsg)
-    character(len=*),  intent(in)            :: date_str
-    character(len=24), intent(out)           :: norm_date
-    real(real64),      intent(out)           :: epoch_sec
-    integer(ip),       intent(out), optional :: stat
-    character(len=*),  intent(out), optional :: errmsg
-
-    integer(ip)        :: lstat
-    integer(i64)       :: y, m, d, hh, mi, ss, maxd
-    integer            :: dlen, ios
-    real(real64)       :: frac_sec
-    character(len=256) :: lerrmsg
-
-    call wpsim_set_ok(stat, errmsg)
-    norm_date = ''
-    epoch_sec = 0.0_real64
-
-    call wpsim_normalize_hdate(date_str, norm_date, stat=lstat, errmsg=lerrmsg)
-    if (lstat /= WPSIM_OK) then
-      call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
-      return
-    end if
-
-    dlen = len_trim(norm_date)
-    if (dlen < 19) then
-      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-        'Invalid hdate "' // trim(date_str) // '": expected YYYY-MM-DD_HH[:MM[:SS[.ffff]]].', &
-        stat, errmsg)
-      return
-    end if
-
-    if (norm_date(5:5) /= '-' .or. norm_date(8:8) /= '-' .or. norm_date(11:11) /= '_' .or. &
-        norm_date(14:14) /= ':' .or. norm_date(17:17) /= ':') then
-      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-        'Malformed hdate separators in "' // trim(date_str) // '".', stat, errmsg)
-      return
-    end if
-
-    if (.not. all_digits(norm_date(1:4)) .or. .not. all_digits(norm_date(6:7)) .or. &
-        .not. all_digits(norm_date(9:10)) .or. .not. all_digits(norm_date(12:13)) .or. &
-        .not. all_digits(norm_date(15:16)) .or. .not. all_digits(norm_date(18:19))) then
-      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-        'Non-numeric date/time digits in "' // trim(date_str) // '".', stat, errmsg)
-      return
-    end if
-
-    read(norm_date(1:4),   *, iostat=ios) y
-    if (ios == 0) read(norm_date(6:7),   *, iostat=ios) m
-    if (ios == 0) read(norm_date(9:10),  *, iostat=ios) d
-    if (ios == 0) read(norm_date(12:13), *, iostat=ios) hh
-    if (ios == 0) read(norm_date(15:16), *, iostat=ios) mi
-    if (ios == 0) read(norm_date(18:19), *, iostat=ios) ss
-    if (ios /= 0) then
-      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-        'Failed parsing numeric date fields in "' // trim(date_str) // '".', stat, errmsg)
-      return
-    end if
-
-    maxd = days_in_month(y, m)
-    if (m < 1_i64 .or. m > 12_i64 .or. d < 1_i64 .or. d > maxd .or. &
-        hh < 0_i64 .or. hh > 23_i64 .or. mi < 0_i64 .or. mi > 59_i64 .or. &
-        ss < 0_i64 .or. ss > 59_i64) then
-      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-        'Out-of-range calendar date/time in "' // trim(date_str) // '".', stat, errmsg)
-      return
-    end if
-
-    frac_sec = 0.0_real64
-    if (dlen > 19) then
-      if (norm_date(20:20) /= '.' .or. .not. all_digits(norm_date(21:dlen))) then
-        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-          'Malformed fractional seconds in "' // trim(date_str) // '".', stat, errmsg)
-        return
-      end if
-      read(norm_date(20:dlen), *, iostat=ios) frac_sec
-      if (ios /= 0) then
-        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-          'Failed parsing fractional seconds in "' // trim(date_str) // '".', stat, errmsg)
-        return
-      end if
-    end if
-
-    epoch_sec = real(days_from_civil(y, m, d) * 86400_i64 + hh * 3600_i64 + mi * 60_i64 + ss, real64) &
-                + frac_sec
-  end subroutine parse_hdate_to_seconds
-
-  subroutine join_output_path(dir, prefix, date_str, date_len, out_path, stat, errmsg)
-    character(len=*),                intent(in)            :: dir
-    character(len=*),                intent(in)            :: prefix
-    character(len=*),                intent(in)            :: date_str
-    integer(ip),                     intent(in)            :: date_len
-    character(len=MAX_FILENAME_LEN), intent(out)           :: out_path
-    integer(ip),                     intent(out), optional :: stat
-    character(len=*),                intent(out), optional :: errmsg
-
-    integer :: dlen, plen, tlen, total_len
-
-    call wpsim_set_ok(stat, errmsg)
-    out_path = ''
-
-    dlen = len_trim(dir)
-    plen = len_trim(prefix)
-    tlen = min(int(date_len), len_trim(date_str))
-
-    if (dlen == 0 .or. dlen > MAX_FILENAME_LEN) then
-      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-        'Output directory path must be non-empty and within MAX_FILENAME_LEN.', stat, errmsg)
-      return
-    end if
-    if (tlen <= 0) then
-      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-        'Target date string must be non-empty.', stat, errmsg)
-      return
-    end if
-
-    do while (dlen > 1)
-      if (dir(dlen:dlen) /= '/') exit
-      dlen = dlen - 1
-    end do
-
-    if (dlen == 1 .and. dir(1:1) == '/') then
-      total_len = 1 + plen + tlen
-      if (total_len > MAX_FILENAME_LEN) then
-        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-          'Constructed output filename exceeds MAX_FILENAME_LEN.', stat, errmsg)
-        return
-      end if
-      out_path = '/' // prefix(1:plen) // date_str(1:tlen)
-    else
-      total_len = dlen + 1 + plen + tlen
-      if (total_len > MAX_FILENAME_LEN) then
-        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-          'Constructed output filename exceeds MAX_FILENAME_LEN.', stat, errmsg)
-        return
-      end if
-      out_path = dir(1:dlen) // '/' // prefix(1:plen) // date_str(1:tlen)
-    end if
-  end subroutine join_output_path
 
   !---------------------------------------------------------------------
   ! Header scanning & record pairing
@@ -378,7 +178,7 @@ contains
     ! Parse and validate all target timestamps up front
     allocate(norm_targets(nt), t_targets(nt))
     do k = 1_ip, nt
-      call parse_hdate_to_seconds(target_dates(k), norm_targets(k), t_targets(k), &
+      call wpsim_parse_hdate_seconds(target_dates(k), norm_targets(k), t_targets(k), &
                                   stat=lstat, errmsg=lerrmsg)
       if (lstat /= WPSIM_OK) then
         call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
@@ -452,13 +252,13 @@ contains
       end if
 
       ! Validate endpoint timestamps & target range before writing any output
-      call parse_hdate_to_seconds(e1(i)%hdate, norm1, t1, stat=lstat, errmsg=lerrmsg)
+      call wpsim_parse_hdate_seconds(e1(i)%hdate, norm1, t1, stat=lstat, errmsg=lerrmsg)
       if (lstat /= WPSIM_OK) then
         call wpsim_handle_error(lstat, 'Invalid hdate in "' // trim(file1) // '": ' // trim(lerrmsg), &
                                 stat, errmsg)
         return
       end if
-      call parse_hdate_to_seconds(e2(j)%hdate, norm2, t2, stat=lstat, errmsg=lerrmsg)
+      call wpsim_parse_hdate_seconds(e2(j)%hdate, norm2, t2, stat=lstat, errmsg=lerrmsg)
       if (lstat /= WPSIM_OK) then
         call wpsim_handle_error(lstat, 'Invalid hdate in "' // trim(file2) // '": ' // trim(lerrmsg), &
                                 stat, errmsg)
@@ -552,8 +352,8 @@ contains
           return
         end if
 
-        call parse_hdate_to_seconds(e1(i)%hdate, norm1, t1, stat=lstat, errmsg=lerrmsg)
-        call parse_hdate_to_seconds(e2(j)%hdate, norm2, t2, stat=lstat, errmsg=lerrmsg)
+        call wpsim_parse_hdate_seconds(e1(i)%hdate, norm1, t1, stat=lstat, errmsg=lerrmsg)
+        call wpsim_parse_hdate_seconds(e2(j)%hdate, norm2, t2, stat=lstat, errmsg=lerrmsg)
 
         s1 => rec1%slab_view()
         s2 => rec2%slab_view()
@@ -656,22 +456,22 @@ contains
       if (present(prefix)) pref_use = trim(prefix)
       dlen_use = 13_ip
       if (present(date_len)) then
-        if (date_len /= 13_ip .and. date_len /= 16_ip .and. date_len /= 19_ip) then
-          call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-            'date_len must be 13, 16, or 19.', stat, errmsg)
+        call wpsim_validate_date_len(date_len, stat=lstat, errmsg=lerrmsg)
+        if (lstat /= WPSIM_OK) then
+          call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
           return
         end if
         dlen_use = date_len
       end if
 
-      call parse_hdate_to_seconds(target_date, norm_date, tsec, stat=lstat, errmsg=lerrmsg)
+      call wpsim_parse_hdate_seconds(target_date, norm_date, tsec, stat=lstat, errmsg=lerrmsg)
       if (lstat /= WPSIM_OK) then
         call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
         return
       end if
 
-      call join_output_path(out_dir, pref_use, norm_date, dlen_use, out_path, &
-                            stat=lstat, errmsg=lerrmsg)
+      call wpsim_join_wps_path(out_dir, pref_use, norm_date, out_path, &
+                               date_len=dlen_use, stat=lstat, errmsg=lerrmsg)
       if (lstat /= WPSIM_OK) then
         call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
         return
@@ -715,9 +515,9 @@ contains
     if (present(prefix)) pref_use = trim(prefix)
     dlen_use = 13_ip
     if (present(date_len)) then
-      if (date_len /= 13_ip .and. date_len /= 16_ip .and. date_len /= 19_ip) then
-        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-          'date_len must be 13, 16, or 19.', stat, errmsg)
+      call wpsim_validate_date_len(date_len, stat=lstat, errmsg=lerrmsg)
+      if (lstat /= WPSIM_OK) then
+        call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
         return
       end if
       dlen_use = date_len
@@ -725,13 +525,13 @@ contains
 
     allocate(out_paths(nt))
     do k = 1_ip, nt
-      call parse_hdate_to_seconds(target_dates(k), norm_date, tsec, stat=lstat, errmsg=lerrmsg)
+      call wpsim_parse_hdate_seconds(target_dates(k), norm_date, tsec, stat=lstat, errmsg=lerrmsg)
       if (lstat /= WPSIM_OK) then
         call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
         return
       end if
-      call join_output_path(out_dir, pref_use, norm_date, dlen_use, out_paths(k), &
-                            stat=lstat, errmsg=lerrmsg)
+      call wpsim_join_wps_path(out_dir, pref_use, norm_date, out_paths(k), &
+                               date_len=dlen_use, stat=lstat, errmsg=lerrmsg)
       if (lstat /= WPSIM_OK) then
         call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
         return

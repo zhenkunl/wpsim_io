@@ -12,6 +12,7 @@ module wpsim_fields
                              WPSIM_ERR_INVALID_ARG, WPSIM_ERR_STATE,              &
                              wpsim_set_ok, wpsim_handle_error
   use wpsim_projection, only: wpsim_proj
+  use wpsim_utils,      only: wpsim_normalize_hdate
   use wpsim_stream_io,  only: stream_read_framed, stream_write_raw_bytes,         &
                               stream_read_rec_begin, stream_read_rec_end,         &
                               stream_write_rec_begin, stream_write_rec_end,       &
@@ -30,7 +31,6 @@ module wpsim_fields
   public :: wpsim_field3d_soil
   public :: wpsim_record
   public :: wpsim_write_field_to_unit
-  public :: wpsim_normalize_hdate
 
   type, abstract :: wpsim_field
     private
@@ -117,42 +117,8 @@ module wpsim_fields
 contains
 
   !---------------------------------------------------------------------
-  ! Internal helpers: hdate normalization & built-in metadata defaults
+  ! Internal helpers: built-in metadata defaults
   !---------------------------------------------------------------------
-
-  subroutine wpsim_normalize_hdate(input_date, hdate_out, stat, errmsg)
-    character(len=*), intent(in)            :: input_date
-    character(len=24), intent(out)          :: hdate_out
-    integer(ip),      intent(out), optional :: stat
-    character(len=*), intent(out), optional :: errmsg
-
-    integer :: dlen
-
-    call wpsim_set_ok(stat, errmsg)
-    hdate_out = ''
-    dlen = len_trim(input_date)
-
-    if (dlen == 0 .or. dlen > 24) then
-      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-        'hdate must be non-empty and at most 24 characters.', stat, errmsg)
-      return
-    end if
-
-    if (dlen == 13) then
-      if (input_date(5:5) == '-' .and. input_date(8:8) == '-' .and. input_date(11:11) == '_') then
-        hdate_out = input_date(1:13) // ':00:00'
-        return
-      end if
-    else if (dlen == 16) then
-      if (input_date(5:5) == '-' .and. input_date(8:8) == '-' .and. &
-          input_date(11:11) == '_' .and. input_date(14:14) == ':') then
-        hdate_out = input_date(1:16) // ':00'
-        return
-      end if
-    end if
-
-    hdate_out = input_date(1:dlen)
-  end subroutine wpsim_normalize_hdate
 
   pure subroutine lookup_field2d_defaults(name, found, xlvl, units, desc)
     character(len=*),  intent(in)  :: name

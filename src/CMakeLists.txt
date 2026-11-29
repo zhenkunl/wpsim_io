@@ -2,6 +2,7 @@ set(dir "${CMAKE_CURRENT_SOURCE_DIR}")
 set(
   srcs
   "${dir}/wpsim_constants.F90"
+  "${dir}/wpsim_utils.F90"
   "${dir}/wpsim_stream_io.F90"
   "${dir}/wpsim_projection.F90"
   "${dir}/wpsim_fields.F90"

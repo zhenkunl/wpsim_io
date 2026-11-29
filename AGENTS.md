@@ -6,6 +6,7 @@
 
 ### Module Layering
 - `src/wpsim_constants.F90`: Fixed-width kinds (`i8`, `ip = int32`, `i64`, `wp = real32`), WPS constants, status codes (`WPSIM_OK`, `WPSIM_EOF`, `WPSIM_ERR_*`), and `wpsim_handle_error`.
+- `src/wpsim_utils.F90`: Internal shared utility helpers (ASCII string helpers, open-mode parsing, WPS path joining, `date_len` validation, `hdate` normalization/Gregorian parsing, sorting). **Do not expose via `wpsim_io`.**
 - `src/wpsim_stream_io.F90`: Internal standard Fortran `access='stream'` big-endian framing and vectorized `int32` chunked slab byte-swapping. **Do not expose via `wpsim_io`.**
 - `src/wpsim_projection.F90`: `wpsim_proj` metadata, `init()`, and `validate()`.
 - `src/wpsim_fields.F90`: `wpsim_field`, `wpsim_field2d`, `wpsim_field3d`, `wpsim_field3d_soil`, `wpsim_record`, read-only getters (`get_slab`, `slab_view`, etc.), `print()`, and zero-copy write helpers.
@@ -31,6 +32,7 @@
 ## 3. Coding & API Conventions
 
 - **Style**: 2-space indentation, single quotes `'...'` for Fortran strings, `implicit none`, module-level `private` by default, trailing newline at EOF.
+- **Reuse shared helpers**: Always check `src/wpsim_utils.F90` (and existing modules) before writing a new general-purpose helper function; put shared string, path, date, or sorting helpers in `src/wpsim_utils.F90` instead of duplicating them across modules.
 - **Unified initialization & file opening**:
   - Initialize types via `call obj%init(..., stat, errmsg)` rather than adding redundant function constructors.
   - Open files via unified `call f%open(..., mode='r'|'w'|'a', stat=stat, errmsg=errmsg)` (default `'r'`).
@@ -57,4 +59,4 @@
 - **Clean workspace**: Build in `/tmp/...` (never commit or leave build directories or generated `FILE:*` artifacts inside the repo).
 - **Zero warnings**: All targets must compile cleanly with zero warnings under `-Wall -Wextra`.
 - **Keep docs & tests in sync**: Any API change must update `examples/`, `tests/`, and `README.md` together.
-- **Commits**: Use concise, imperative English commit subjects describing the change clearly (e.g., `Remove redundant function constructors in favor of init()`).
+- **Commits**: Use a concise, imperative English subject; optional body is allowed but must stay brief and to the point.

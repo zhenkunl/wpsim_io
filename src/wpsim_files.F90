@@ -11,6 +11,7 @@ module wpsim_files
                               wpsim_set_ok, wpsim_handle_error
   use wpsim_projection, only: wpsim_proj
   use wpsim_fields,     only: wpsim_field, wpsim_record, wpsim_write_field_to_unit
+  use wpsim_utils,      only: wpsim_parse_open_mode, wpsim_join_wps_path
   implicit none
   private
 
@@ -56,7 +57,9 @@ contains
     integer(ip),       intent(out), optional :: stat
     character(len=*),  intent(out), optional :: errmsg
 
-    integer :: dir_len, date_len, pref_len, total_len
+    character(len=MAX_FILENAME_LEN) :: pref_use, path_tmp
+    integer(ip)                     :: lstat
+    character(len=256)              :: lerrmsg
 
     call wpsim_set_ok(stat, errmsg)
 
@@ -79,66 +82,23 @@ contains
       return
     end if
 
-    dir_len  = len_trim(dir)
-    date_len = len_trim(date)
-    if (dir_len == 0 .or. dir_len > MAX_FILENAME_LEN) then
-      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-        'Directory path must be non-empty and within MAX_FILENAME_LEN.', stat, errmsg)
-      return
-    end if
-    if (date_len == 0 .or. date_len > 19) then
-      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-        'Date string must be non-empty and at most 19 characters (YYYY-MM-DD_hh:mm:ss).', stat, errmsg)
-      return
-    end if
-
-    ! Strip trailing '/' characters except for root '/'
-    do while (dir_len > 1)
-      if (dir(dir_len:dir_len) /= '/') exit
-      dir_len = dir_len - 1
-    end do
-
-    self%dir   = dir(1:dir_len)
-    self%hdate = date(1:date_len)
     if (present(prefix)) then
-      self%prefix = trim(prefix)
+      pref_use = trim(prefix)
     else
-      self%prefix = 'FILE:'
+      pref_use = 'FILE:'
     end if
-    pref_len = len_trim(self%prefix)
 
-    if (dir_len == 1 .and. self%dir(1:1) == '/') then
-      total_len = 1 + pref_len + date_len
-      if (total_len > MAX_FILENAME_LEN) then
-        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-          'Constructed filename exceeds MAX_FILENAME_LEN.', stat, errmsg)
-        return
-      end if
-      self%filename = '/' // self%prefix(1:pref_len) // self%hdate(1:date_len)
-    else
-      total_len = dir_len + 1 + pref_len + date_len
-      if (total_len > MAX_FILENAME_LEN) then
-        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-          'Constructed filename exceeds MAX_FILENAME_LEN.', stat, errmsg)
-        return
-      end if
-      self%filename = self%dir(1:dir_len) // '/' // self%prefix(1:pref_len) // self%hdate(1:date_len)
+    call wpsim_join_wps_path(dir, pref_use, date, path_tmp, stat=lstat, errmsg=lerrmsg)
+    if (lstat /= WPSIM_OK) then
+      call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
+      return
     end if
+
+    self%dir      = trim(dir)
+    self%hdate    = trim(date)
+    self%prefix   = trim(pref_use)
+    self%filename = trim(path_tmp)
   end subroutine build_file_path
-
-  pure function to_lower_ascii(str) result(out)
-    character(len=*), intent(in) :: str
-    character(len=len(str))      :: out
-    integer :: i, code
-
-    out = str
-    do i = 1, len(str)
-      code = iachar(str(i:i))
-      if (code >= iachar('A') .and. code <= iachar('Z')) then
-        out(i:i) = achar(code + 32)
-      end if
-    end do
-  end function to_lower_ascii
 
   subroutine open_file(self, file, dir, date, prefix, mode, stat, errmsg)
     class(wpsim_file), intent(inout)         :: self
@@ -153,7 +113,6 @@ contains
     integer            :: ios
     integer(ip)        :: lstat, target_mode
     logical            :: exist, is_append
-    character(len=16)  :: mode_str
     character(len=256) :: lerrmsg
 
     call wpsim_set_ok(stat, errmsg)
@@ -164,34 +123,11 @@ contains
       return
     end if
 
-    is_append = .false.
-    if (present(mode)) then
-      if (len_trim(adjustl(mode)) == 0 .or. len_trim(adjustl(mode)) > len(mode_str)) then
-        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-          'Invalid open mode "' // trim(mode) // '": expected "r"/"read", "w"/"write", or "a"/"append".', &
-          stat, errmsg)
-        return
-      end if
-      mode_str = to_lower_ascii(trim(adjustl(mode)))
-    else
-      mode_str = 'r'
-    end if
-
-    select case (trim(mode_str))
-    case ('r', 'read')
-      target_mode = WPSIM_MODE_READ
-    case ('w', 'write')
-      target_mode = WPSIM_MODE_WRITE
-      is_append   = .false.
-    case ('a', 'append')
-      target_mode = WPSIM_MODE_WRITE
-      is_append   = .true.
-    case default
-      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-        'Invalid open mode "' // trim(mode_str) // '": expected "r"/"read", "w"/"write", or "a"/"append".', &
-        stat, errmsg)
+    call wpsim_parse_open_mode(mode, target_mode, is_append, stat=lstat, errmsg=lerrmsg)
+    if (lstat /= WPSIM_OK) then
+      call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
       return
-    end select
+    end if
 
     call build_file_path(self, file=file, dir=dir, date=date, prefix=prefix, &
                          stat=lstat, errmsg=lerrmsg)

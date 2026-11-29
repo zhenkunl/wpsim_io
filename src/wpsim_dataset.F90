@@ -15,8 +15,11 @@ module wpsim_dataset_mod
                               WPSIM_ERR_STATE, WPSIM_ERR_NOT_FOUND,              &
                               wpsim_set_ok, wpsim_handle_error
   use wpsim_projection, only: wpsim_proj
-  use wpsim_fields,     only: wpsim_field, wpsim_record, wpsim_normalize_hdate
+  use wpsim_fields,     only: wpsim_field, wpsim_record
   use wpsim_files,      only: wpsim_file
+  use wpsim_utils,      only: wpsim_parse_open_mode, wpsim_validate_date_len,    &
+                              wpsim_join_wps_path, wpsim_normalize_hdate,        &
+                              wpsim_sort_hdates_asc, wpsim_sort_levels_desc
   implicit none
   private
 
@@ -91,108 +94,6 @@ contains
   ! Internal helpers
   !---------------------------------------------------------------------
 
-  pure function to_lower_ascii(str) result(out)
-    character(len=*), intent(in) :: str
-    character(len=len(str))      :: out
-    integer :: i, code
-
-    out = str
-    do i = 1, len(str)
-      code = iachar(str(i:i))
-      if (code >= iachar('A') .and. code <= iachar('Z')) then
-        out(i:i) = achar(code + 32)
-      end if
-    end do
-  end function to_lower_ascii
-
-  subroutine join_wps_path(dir, prefix, date_str, out_path, stat, errmsg)
-    character(len=*), intent(in)            :: dir
-    character(len=*), intent(in)            :: prefix
-    character(len=*), intent(in)            :: date_str
-    character(len=MAX_FILENAME_LEN), intent(out) :: out_path
-    integer(ip),      intent(out), optional :: stat
-    character(len=*), intent(out), optional :: errmsg
-
-    integer :: dlen, plen, tlen, total_len
-
-    call wpsim_set_ok(stat, errmsg)
-    out_path = ''
-
-    dlen = len_trim(dir)
-    plen = len_trim(prefix)
-    tlen = len_trim(date_str)
-
-    if (dlen == 0 .or. dlen > MAX_FILENAME_LEN) then
-      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-        'Directory path must be non-empty and within MAX_FILENAME_LEN.', stat, errmsg)
-      return
-    end if
-    if (tlen == 0 .or. tlen > 19) then
-      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-        'Date string must be non-empty and at most 19 characters.', stat, errmsg)
-      return
-    end if
-
-    do while (dlen > 1)
-      if (dir(dlen:dlen) /= '/') exit
-      dlen = dlen - 1
-    end do
-
-    if (dlen == 1 .and. dir(1:1) == '/') then
-      total_len = 1 + plen + tlen
-      if (total_len > MAX_FILENAME_LEN) then
-        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-          'Constructed filename exceeds MAX_FILENAME_LEN.', stat, errmsg)
-        return
-      end if
-      out_path = '/' // prefix(1:plen) // date_str(1:tlen)
-    else
-      total_len = dlen + 1 + plen + tlen
-      if (total_len > MAX_FILENAME_LEN) then
-        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-          'Constructed filename exceeds MAX_FILENAME_LEN.', stat, errmsg)
-        return
-      end if
-      out_path = dir(1:dlen) // '/' // prefix(1:plen) // date_str(1:tlen)
-    end if
-  end subroutine join_wps_path
-
-  pure subroutine sort_hdates_asc(arr, n)
-    character(len=24), intent(inout) :: arr(:)
-    integer(ip),       intent(in)    :: n
-    integer(ip)       :: i, j
-    character(len=24) :: key
-
-    do i = 2_ip, n
-      key = arr(i)
-      j = i - 1_ip
-      do while (j >= 1_ip)
-        if (arr(j) <= key) exit
-        arr(j + 1_ip) = arr(j)
-        j = j - 1_ip
-      end do
-      arr(j + 1_ip) = key
-    end do
-  end subroutine sort_hdates_asc
-
-  pure subroutine sort_levels_desc(arr, n)
-    real(wp),    intent(inout) :: arr(:)
-    integer(ip), intent(in)    :: n
-    integer(ip) :: i, j
-    real(wp)    :: key
-
-    do i = 2_ip, n
-      key = arr(i)
-      j = i - 1_ip
-      do while (j >= 1_ip)
-        if (arr(j) >= key) exit
-        arr(j + 1_ip) = arr(j)
-        j = j - 1_ip
-      end do
-      arr(j + 1_ip) = key
-    end do
-  end subroutine sort_levels_desc
-
   subroutine append_written_file(self, path)
     class(wpsim_dataset), intent(inout) :: self
     character(len=*),     intent(in)    :: path
@@ -244,7 +145,6 @@ contains
 
     integer(ip)        :: target_mode, lstat, i, j, k, npref, ndates, total
     logical            :: is_append, exist
-    character(len=16)  :: mode_str
     character(len=MAX_FILENAME_LEN) :: path_tmp
     character(len=256) :: lerrmsg
 
@@ -256,34 +156,11 @@ contains
       return
     end if
 
-    is_append = .false.
-    if (present(mode)) then
-      if (len_trim(adjustl(mode)) == 0 .or. len_trim(adjustl(mode)) > len(mode_str)) then
-        call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-          'Invalid dataset open mode "' // trim(mode) // '": expected "r"/"read", "w"/"write", or "a"/"append".', &
-          stat, errmsg)
-        return
-      end if
-      mode_str = to_lower_ascii(trim(adjustl(mode)))
-    else
-      mode_str = 'r'
-    end if
-
-    select case (trim(mode_str))
-    case ('r', 'read')
-      target_mode = WPSIM_MODE_READ
-    case ('w', 'write')
-      target_mode = WPSIM_MODE_WRITE
-      is_append   = .false.
-    case ('a', 'append')
-      target_mode = WPSIM_MODE_WRITE
-      is_append   = .true.
-    case default
-      call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-        'Invalid dataset open mode "' // trim(mode_str) // '": expected "r"/"read", "w"/"write", or "a"/"append".', &
-        stat, errmsg)
+    call wpsim_parse_open_mode(mode, target_mode, is_append, stat=lstat, errmsg=lerrmsg)
+    if (lstat /= WPSIM_OK) then
+      call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
       return
-    end select
+    end if
 
     call self%reset_state()
 
@@ -336,11 +213,11 @@ contains
         do i = 1_ip, ndates
           do j = 1_ip, npref
             if (present(prefixes)) then
-              call join_wps_path(dir, prefixes(j), dates(i), path_tmp, stat=lstat, errmsg=lerrmsg)
+              call wpsim_join_wps_path(dir, prefixes(j), dates(i), path_tmp, stat=lstat, errmsg=lerrmsg)
             else if (present(prefix)) then
-              call join_wps_path(dir, prefix, dates(i), path_tmp, stat=lstat, errmsg=lerrmsg)
+              call wpsim_join_wps_path(dir, prefix, dates(i), path_tmp, stat=lstat, errmsg=lerrmsg)
             else
-              call join_wps_path(dir, 'FILE:', dates(i), path_tmp, stat=lstat, errmsg=lerrmsg)
+              call wpsim_join_wps_path(dir, 'FILE:', dates(i), path_tmp, stat=lstat, errmsg=lerrmsg)
             end if
             if (lstat /= WPSIM_OK) then
               call self%reset_state()
@@ -394,10 +271,9 @@ contains
       end if
 
       if (present(date_len)) then
-        if (date_len /= 13_ip .and. date_len /= 16_ip .and. date_len /= 19_ip) then
-          call wpsim_handle_error(WPSIM_ERR_INVALID_ARG, &
-            'date_len must be 13 (YYYY-MM-DD_HH), 16 (YYYY-MM-DD_HH:MM), or 19 (YYYY-MM-DD_HH:MM:SS).', &
-            stat, errmsg)
+        call wpsim_validate_date_len(date_len, stat=lstat, errmsg=lerrmsg)
+        if (lstat /= WPSIM_OK) then
+          call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
           return
         end if
         self%date_len = date_len
@@ -933,7 +809,7 @@ contains
     allocate(hdates(nt))
     if (nt > 0_ip) then
       hdates(1:nt) = tmp(1:nt)
-      call sort_hdates_asc(hdates, nt)
+      call wpsim_sort_hdates_asc(hdates, nt)
     end if
   end subroutine collect_unique_hdates
 
@@ -978,7 +854,7 @@ contains
     allocate(levels(nz))
     if (nz > 0_ip) then
       levels(1:nz) = tmp(1:nz)
-      call sort_levels_desc(levels, nz)
+      call wpsim_sort_levels_desc(levels, nz)
     end if
   end subroutine collect_unique_levels
 
@@ -1365,7 +1241,6 @@ contains
     character(len=*),     intent(out), optional :: errmsg
 
     character(len=:), allocatable   :: hdate_str
-    integer                         :: dlen
     character(len=MAX_FILENAME_LEN) :: target_path
     character(len=1)                :: open_mode
     integer(ip)                     :: lstat
@@ -1386,9 +1261,8 @@ contains
       return
     end if
 
-    dlen = min(int(self%date_len), len_trim(hdate_str))
-    call join_wps_path(self%out_dir, self%out_prefix, hdate_str(1:dlen), target_path, &
-                       stat=lstat, errmsg=lerrmsg)
+    call wpsim_join_wps_path(self%out_dir, self%out_prefix, hdate_str, target_path, &
+                             date_len=self%date_len, stat=lstat, errmsg=lerrmsg)
     if (lstat /= WPSIM_OK) then
       call wpsim_handle_error(lstat, trim(lerrmsg), stat, errmsg)
       return
