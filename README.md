@@ -87,21 +87,24 @@ See [examples/](examples/) and [tests/](tests/) for multi-file `wpsim_dataset` a
 Install directly from the repository root via `scikit-build-core` (automatically compiles and bundles `libwpsim_io` into the Python package; no environment variables needed):
 
 ```bash
-pip install ".[numpy]"    # or: pip install .  (without NumPy)
+pip install ".[xarray]"   # or: pip install ".[numpy]" / pip install .
 ```
 
-When NumPy is installed, arrays use C-contiguous `float32` meteorological axis order `(ny, nx)`, `(nz, ny, nx)`, `(nt, ny, nx)`, and `(nt, nz, ny, nx)`.
+When NumPy is installed, arrays use C-contiguous `float32` meteorological axis order `(ny, nx)`, `(nz, ny, nx)`, `(nt, ny, nx)`, and `(nt, nz, ny, nx)`. With `xarray` installed, `engine="wpsim"` enables lazy `xarray.open_dataset(...)` loading:
 
 ```python
+import xarray as xr
 import wpsim_io as wps
 
-with wps.WpsimFile("data/FILE:2013-08-11_00") as f:
-    for rec in f:
-        print(rec.field, rec.xlvl, rec.nx, rec.ny)
-        break
+# Lazy xarray interface (engine="wpsim" registered via pyproject.toml)
+ds = xr.open_dataset("data/FILE:2013-08-11_00", engine="wpsim")
+print(ds["TT"])        # dims: (time, level, y, x)
+print(ds["TT_sfc"])    # dims: (time, y, x)
 
-with wps.WpsimDataset(files=["data/FILE:2013-08-11_00"]) as ds:
-    tt3d, levels, proj = ds.read_field3d("TT")  # shape: (nz, ny, nx)
+# Direct streaming & interpolation
+with wps.WpsimFile("data/FILE:2013-08-11_00") as f:
+    rec = f.read_next()
+    print(rec.field, rec.xlvl, rec.nx, rec.ny)
 
 wps.interpolate("FILE:2026-11-03_00", "FILE:2026-11-03_06",
                 "2026-11-03_03", out_file="FILE:2026-11-03_03")

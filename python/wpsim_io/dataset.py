@@ -556,3 +556,15 @@ class WpsimDataset:
             check_rc(rc, err)
             out.append(buf.value.decode("utf-8", errors="replace"))
         return out
+
+    def to_xarray(
+        self,
+        *,
+        fields: Optional[Sequence[str]] = None,
+        load: bool = True,
+        tol: float = 1.0e-3,
+    ) -> Any:
+        """Convert this dataset into an ``xarray.Dataset`` (requires ``numpy`` and ``xarray``)."""
+        from .xarray_backend import dataset_to_xarray
+
+        return dataset_to_xarray(self, fields=fields, load=load, tol=tol)

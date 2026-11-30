@@ -3,6 +3,7 @@
 from .dataset import WpsimDataset
 from .file import WpsimFile
 from .interp import interpolate
+from .xarray_backend import HAS_XARRAY, open_xarray
 from .types import (
     CENTER,
     EARTH_RADIUS,
@@ -37,6 +38,7 @@ __all__ = [
     "CENTER",
     "EARTH_RADIUS",
     "HAS_NUMPY",
+    "HAS_XARRAY",
     "IPROJ_GAUSSIAN",
     "IPROJ_LAMBERT_CONFORMAL",
     "IPROJ_LATLON",
@@ -64,4 +66,5 @@ __all__ = [
     "WpsimNotFoundError",
     "WpsimStateError",
     "interpolate",
+    "open_xarray",
 ]

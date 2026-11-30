@@ -11,6 +11,7 @@ from pathlib import Path
 from wpsim_io import (
     CENTER,
     HAS_NUMPY,
+    HAS_XARRAY,
     IPROJ_LATLON,
     IPROJ_POLAR_STEREOGRAPHIC,
     XLVL_SURFACE,
@@ -21,7 +22,9 @@ from wpsim_io import (
     WpsimNotFoundError,
     WpsimStateError,
     interpolate,
+    open_xarray,
 )
+from wpsim_io.xarray_backend import WpsimBackendEntrypoint, _build_dataset_plan
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SAMPLE_FILE = Path(os.environ.get("WPSIM_SAMPLE_FILE", str(REPO_ROOT / "data" / "FILE:2013-08-11_00")))
@@ -188,6 +191,60 @@ class TestWpsimPythonAPI(unittest.TestCase):
                         "2026-11-03_00",
                         [[1.0]],
                     )
+
+    def test_xarray_plan_and_backend(self) -> None:
+        # Always verify dataset planning on real 162-record sample file (even without xarray installed)
+        with WpsimDataset(files=[SAMPLE_FILE], mode="r") as ds:
+            entries = ds.index()
+            plan = _build_dataset_plan(entries)
+            self.assertEqual((plan.nx, plan.ny), (360, 181))
+            self.assertEqual(plan.hdates, ["2013-08-11_00:00:00"])
+
+            vmap = {v.var_name: v for v in plan.variables}
+            # TT has both 26 pressure levels and 200100 surface level
+            self.assertIn("TT", vmap)
+            self.assertIn("TT_sfc", vmap)
+            self.assertEqual(vmap["TT"].dims, ("time", "level", "y", "x"))
+            self.assertEqual(vmap["TT"].shape, (1, 26, 181, 360))
+            self.assertEqual(vmap["TT_sfc"].dims, ("time", "y", "x"))
+            self.assertEqual(vmap["TT_sfc"].shape, (1, 181, 360))
+            # PMSL only has special level 201300 -> keeps clean name 'PMSL'
+            self.assertIn("PMSL", vmap)
+            self.assertEqual(vmap["PMSL"].dims, ("time", "y", "x"))
+            # RH in this sample file shares the 26 pressure levels with TT
+            self.assertIn("RH", vmap)
+            self.assertEqual(vmap["RH"].dims, ("time", "level", "y", "x"))
+            self.assertEqual(vmap["RH"].shape, (1, 26, 181, 360))
+
+            # Distinct vertical grids get separate level coordinates (e.g. level & level_2)
+            synthetic_entries = [
+                e for e in entries if e.field == "TT" and e.xlvl in (100000.0, 85000.0, 50000.0)
+            ] + [
+                e for e in entries if e.field == "RH" and e.xlvl in (100000.0, 85000.0)
+            ]
+            multi_plan = _build_dataset_plan(synthetic_entries)
+            mvmap = {v.var_name: v for v in multi_plan.variables}
+            self.assertEqual(mvmap["TT"].dims, ("time", "level", "y", "x"))
+            self.assertEqual(mvmap["RH"].dims, ("time", "level_2", "y", "x"))
+            self.assertEqual(multi_plan.level_coords["level"], [100000.0, 85000.0, 50000.0])
+            self.assertEqual(multi_plan.level_coords["level_2"], [100000.0, 85000.0])
+
+            if HAS_XARRAY and HAS_NUMPY:
+                xds = ds.to_xarray(fields=["PMSL", "TT"], load=True)
+                self.assertIn("TT", xds.data_vars)
+                self.assertIn("TT_sfc", xds.data_vars)
+                self.assertEqual(xds["TT"].shape, (1, 26, 181, 360))
+                self.assertAlmostEqual(float(xds["PMSL"].values[0, 0, 0]), 99104.1016, delta=0.05)
+
+                ep = WpsimBackendEntrypoint()
+                lazy_xds = ep.open_dataset(SAMPLE_FILE, fields=["PMSL"])
+                try:
+                    self.assertAlmostEqual(float(lazy_xds["PMSL"][0, 0, 0].values), 99104.1016, delta=0.05)
+                finally:
+                    lazy_xds.close()
+            else:
+                with self.assertRaises(ImportError):
+                    open_xarray(SAMPLE_FILE)
 
 
 if __name__ == "__main__":

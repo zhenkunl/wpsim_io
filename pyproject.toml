@@ -13,6 +13,10 @@ dependencies = []
 
 [project.optional-dependencies]
 numpy = ["numpy>=1.21"]
+xarray = ["numpy>=1.21", "xarray>=2023.1"]
+
+[project.entry-points."xarray.backends"]
+wpsim = "wpsim_io.xarray_backend:WpsimBackendEntrypoint"
 
 [tool.scikit-build]
 cmake.version = ">=3.20"
