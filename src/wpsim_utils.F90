@@ -1,6 +1,7 @@
 module wpsim_utils
 !-----------------------------------------------------------------------
 ! Internal shared utility helpers for wpsim_io:
+! - Error handling helpers (wpsim_set_ok, wpsim_handle_error)
 ! - ASCII string utilities (to_lower_ascii, all_digits)
 ! - File open-mode parsing & WPS path construction
 ! - hdate normalization & Gregorian civil-calendar epoch-seconds parsing
@@ -10,11 +11,12 @@ module wpsim_utils
   use iso_fortran_env, only: real64
   use wpsim_constants, only: ip, i64, wp, MAX_FILENAME_LEN,                     &
                              WPSIM_MODE_READ, WPSIM_MODE_WRITE,                 &
-                             WPSIM_OK, WPSIM_ERR_INVALID_ARG,                   &
-                             wpsim_set_ok, wpsim_handle_error
+                             WPSIM_OK, WPSIM_ERR_INVALID_ARG
   implicit none
   private
 
+  public :: wpsim_set_ok
+  public :: wpsim_handle_error
   public :: wpsim_to_lower_ascii
   public :: wpsim_all_digits
   public :: wpsim_parse_open_mode
@@ -26,6 +28,33 @@ module wpsim_utils
   public :: wpsim_sort_levels_desc
 
 contains
+
+  !---------------------------------------------------------------------
+  ! Error handling helpers
+  !---------------------------------------------------------------------
+
+  pure subroutine wpsim_set_ok(stat, errmsg)
+    integer(ip),      intent(out), optional :: stat
+    character(len=*), intent(out), optional :: errmsg
+
+    if (present(stat)) stat = WPSIM_OK
+    if (present(errmsg)) errmsg = ''
+  end subroutine wpsim_set_ok
+
+  subroutine wpsim_handle_error(code, msg, stat, errmsg)
+    integer(ip),      intent(in)            :: code
+    character(len=*), intent(in)            :: msg
+    integer(ip),      intent(out), optional :: stat
+    character(len=*), intent(out), optional :: errmsg
+
+    if (present(stat)) then
+      stat = code
+      if (present(errmsg)) errmsg = msg
+    else
+      if (present(errmsg)) errmsg = msg
+      error stop 'wpsim_io ERROR: ' // trim(msg)
+    end if
+  end subroutine wpsim_handle_error
 
   !---------------------------------------------------------------------
   ! ASCII string helpers

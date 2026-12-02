@@ -12,12 +12,12 @@ module wpsim_dataset_mod
                               WPSIM_MODE_WRITE,                                  &
                               WPSIM_OK, WPSIM_EOF, WPSIM_ERR_IO,                 &
                               WPSIM_ERR_FORMAT, WPSIM_ERR_INVALID_ARG,           &
-                              WPSIM_ERR_STATE, WPSIM_ERR_NOT_FOUND,              &
-                              wpsim_set_ok, wpsim_handle_error
+                              WPSIM_ERR_STATE, WPSIM_ERR_NOT_FOUND
   use wpsim_projection, only: wpsim_proj
   use wpsim_fields,     only: wpsim_field, wpsim_record
   use wpsim_files,      only: wpsim_file
-  use wpsim_utils,      only: wpsim_parse_open_mode, wpsim_validate_date_len,    &
+  use wpsim_utils,      only: wpsim_set_ok, wpsim_handle_error,                  &
+                              wpsim_parse_open_mode, wpsim_validate_date_len,    &
                               wpsim_join_wps_path, wpsim_normalize_hdate,        &
                               wpsim_sort_hdates_asc, wpsim_sort_levels_desc
   implicit none

@@ -9,10 +9,10 @@ module wpsim_fields
                              IPROJ_POLAR_STEREOGRAPHIC,                           &
                              SWCORNER, CENTER,                                    &
                              WPSIM_OK, WPSIM_EOF, WPSIM_ERR_IO, WPSIM_ERR_FORMAT, &
-                             WPSIM_ERR_INVALID_ARG, WPSIM_ERR_STATE,              &
-                             wpsim_set_ok, wpsim_handle_error
+                             WPSIM_ERR_INVALID_ARG, WPSIM_ERR_STATE
   use wpsim_projection, only: wpsim_proj
-  use wpsim_utils,      only: wpsim_normalize_hdate
+  use wpsim_utils,      only: wpsim_set_ok, wpsim_handle_error,                   &
+                              wpsim_normalize_hdate
   use wpsim_stream_io,  only: stream_read_framed, stream_write_raw_bytes,         &
                               stream_read_rec_begin, stream_read_rec_end,         &
                               stream_write_rec_begin, stream_write_rec_end,       &

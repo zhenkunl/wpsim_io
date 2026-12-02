@@ -7,11 +7,11 @@ module wpsim_files
                               WPSIM_MODE_WRITE,                                 &
                               WPSIM_OK, WPSIM_EOF, WPSIM_ERR_IO,                &
                               WPSIM_ERR_INVALID_ARG, WPSIM_ERR_STATE,           &
-                              WPSIM_ERR_NOT_FOUND,                              &
-                              wpsim_set_ok, wpsim_handle_error
+                              WPSIM_ERR_NOT_FOUND
   use wpsim_projection, only: wpsim_proj
   use wpsim_fields,     only: wpsim_field, wpsim_record, wpsim_write_field_to_unit
-  use wpsim_utils,      only: wpsim_parse_open_mode, wpsim_join_wps_path
+  use wpsim_utils,      only: wpsim_set_ok, wpsim_handle_error,                 &
+                              wpsim_parse_open_mode, wpsim_join_wps_path
   implicit none
   private
 

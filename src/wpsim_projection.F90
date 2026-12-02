@@ -7,8 +7,8 @@ module wpsim_projection
                              IPROJ_LAMBERT_CONFORMAL, IPROJ_GAUSSIAN,            &
                              IPROJ_POLAR_STEREOGRAPHIC,                          &
                              SWCORNER, CENTER, EARTH_RADIUS, UNDEF_INT,          &
-                             UNDEF_REAL, WPSIM_OK, WPSIM_ERR_INVALID_ARG,        &
-                             wpsim_set_ok, wpsim_handle_error
+                             UNDEF_REAL, WPSIM_OK, WPSIM_ERR_INVALID_ARG
+  use wpsim_utils,     only: wpsim_set_ok, wpsim_handle_error
   implicit none
   private
 

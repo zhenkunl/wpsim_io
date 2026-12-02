@@ -13,8 +13,8 @@ module wpsim_stream_io
 !-----------------------------------------------------------------------
   use iso_fortran_env, only: iostat_end
   use wpsim_constants, only: i8, ip, i64, wp, WPSIM_OK, WPSIM_EOF, &
-                             WPSIM_ERR_IO, WPSIM_ERR_FORMAT,       &
-                             wpsim_set_ok, wpsim_handle_error
+                             WPSIM_ERR_IO, WPSIM_ERR_FORMAT
+  use wpsim_utils,     only: wpsim_set_ok, wpsim_handle_error
   implicit none
   private
 

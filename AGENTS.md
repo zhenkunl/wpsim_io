@@ -5,8 +5,8 @@
 `wpsim_io` is a modern Fortran library and CLI utility (`wpsim_dump`) for reading and writing **WRF/WPS Intermediate Format version 5** files. The Fortran core is designed both for direct NWP/AI-weather Fortran integration and as a clean, abort-free foundation for future **C/Python bindings**.
 
 ### Module Layering
-- `src/wpsim_constants.F90`: Fixed-width kinds (`i8`, `ip = int32`, `i64`, `wp = real32`), WPS constants, status codes (`WPSIM_OK`, `WPSIM_EOF`, `WPSIM_ERR_*`), and `wpsim_handle_error`.
-- `src/wpsim_utils.F90`: Internal shared utility helpers (ASCII string helpers, open-mode parsing, WPS path joining, `date_len` validation, `hdate` normalization/Gregorian parsing, sorting). **Do not expose via `wpsim_io`.**
+- `src/wpsim_constants.F90`: Pure declarations module for fixed-width kinds (`i8`, `ip = int32`, `i64`, `wp = real32`), WPS constants, and status codes (`WPSIM_OK`, `WPSIM_EOF`, `WPSIM_ERR_*`).
+- `src/wpsim_utils.F90`: Internal shared utility helpers (error helpers `wpsim_set_ok`/`wpsim_handle_error`, ASCII string helpers, open-mode parsing, WPS path joining, `date_len` validation, `hdate` normalization/Gregorian parsing, sorting). **Do not expose via `wpsim_io`.**
 - `src/wpsim_stream_io.F90`: Internal standard Fortran `access='stream'` big-endian framing and vectorized `int32` chunked slab byte-swapping. **Do not expose via `wpsim_io`.**
 - `src/wpsim_projection.F90`: `wpsim_proj` metadata, `init()`, and `validate()`.
 - `src/wpsim_fields.F90`: `wpsim_field`, `wpsim_field2d`, `wpsim_field3d`, `wpsim_field3d_soil`, `wpsim_record`, read-only getters (`get_slab`, `slab_view`, etc.), `print()`, and zero-copy write helpers.
